@@ -1,19 +1,22 @@
 #!/usr/bin/env python3
-"""vcmem - 通过 vitacompanion 的内存命令在电脑上搜索、修改 PS Vita 游戏内存。
+"""vcmem - search and modify PS Vita game memory from a computer.
 
-主机端只负责读、写、暂停和转储，搜索和对比都在电脑上完成。典型流程：
+The console only reads, writes, pauses and dumps, through the VitaCompanion
+memory commands. Searching and comparing happen here. A typical session:
 
-    vcmem.py search 1500            # 游戏里金钱是 1500：拍快照并搜索
-    （回游戏花掉一些钱，变成 1320）
-    vcmem.py refine eq 1320         # 再拍快照，保留数值变成 1320 的地址
-    vcmem.py list                   # 看剩下的候选地址和当前值
-    vcmem.py poke 0x8123ABCD 99999  # 改一下验证
-    vcmem.py export 0x8123ABCD 99999 --name "金钱99999" --install
+    vcmem.py search 1500            # 1500 gold in the game: snapshot and search
+    (spend some gold in the game: 1320 left)
+    vcmem.py refine eq 1320         # keep the addresses that now hold 1320
+    vcmem.py list                   # remaining candidates and their live values
+    vcmem.py poke 0x8123ABCD 99999  # change it to check
+    vcmem.py export 0x8123ABCD 99999 --name "Gold 99999" --install
 
-数值未知时用 `search unknown`，之后用 refine changed / unchanged / inc / dec。
+When the value is not known, start with `search unknown` and continue with
+refine changed / unchanged / inc / dec.
 
-主机地址用 --host 或环境变量 VITA_HOST 指定。只依赖 Python 3.8+ 标准库；
-装了 numpy 时全量对比会更快。
+Give the console address with --host or the VITA_HOST environment variable.
+Only the Python 3.8+ standard library is needed; whole-snapshot comparisons
+are faster when numpy is installed.
 """
 import argparse
 import array
@@ -33,18 +36,18 @@ import zlib
 
 try:
     import numpy
-except ImportError:                                   # 没有 numpy 也能用，只是慢一些
+except ImportError:                                   # optional: only makes comparisons faster
     numpy = None
 
 FTP_PORT = 1337
 CMD_PORT = 1338
 REMOTE_DIR = "ux0:data/vcmem"
-TYPES = {          # 名称 -> (struct 格式, 字节数, numpy 类型)
+TYPES = {          # name -> (struct format, size in bytes, numpy dtype)
     "u8": ("<B", 1, "u1"), "u16": ("<H", 2, "<u2"), "u32": ("<I", 4, "<u4"),
     "i8": ("<b", 1, "i1"), "i16": ("<h", 2, "<i2"), "i32": ("<i", 4, "<i4"),
     "f32": ("<f", 4, "<f4"),
 }
-LIVE_LIMIT = 256            # 候选数不超过这个值时直接逐个读内存，不再拍快照
+LIVE_LIMIT = 256            # at or below this many candidates, read them directly instead of snapshotting
 CHUNK = 1 << 20
 
 
@@ -53,7 +56,7 @@ class VitaError(Exception):
 
 
 class Vita:
-    """和主机通信。优先用 Python 自己的套接字，被系统拦截时退回 nc / curl。"""
+    """Talks to the console. Uses Python sockets, falling back to nc when the OS blocks them."""
 
     def __init__(self, host):
         self.host = host
@@ -75,22 +78,22 @@ class Vita:
                             break
                         data += part
                         if data.endswith(b"\n"):
-                            s.settimeout(0.3)       # 回复以换行结束，再等一小会儿收尾
+                            s.settimeout(0.3)       # a reply ends with a newline; wait briefly for more
                     return data.decode("utf-8", "replace")
             except OSError as e:
                 if not shutil.which("nc"):
-                    raise VitaError("连不上主机 %s:%d：%s" % (self.host, CMD_PORT, e))
+                    raise VitaError("cannot reach the console at %s:%d: %s" % (self.host, CMD_PORT, e))
                 self.use_tools = True
         r = subprocess.run(["nc", "-w", str(int(timeout)), self.host, str(CMD_PORT)],
                            input=text.encode() + b"\n", capture_output=True, timeout=timeout + 30)
         if r.returncode != 0 and not r.stdout:
-            raise VitaError("连不上主机 %s:%d" % (self.host, CMD_PORT))
+            raise VitaError("cannot reach the console at %s:%d" % (self.host, CMD_PORT))
         return r.stdout.decode("utf-8", "replace")
 
     def ok(self, text, timeout=600):
         reply = self.cmd(text, timeout).strip()
         if not reply or reply.startswith("Error"):
-            raise VitaError("%s -> %s" % (text, reply or "没有回复"))
+            raise VitaError("%s -> %s" % (text, reply or "no reply"))
         return reply
 
     def _url(self, remote):
@@ -100,7 +103,7 @@ class Vita:
         r = subprocess.run(["curl", "-s", "-S", "--noproxy", "*", "-g"] + args,
                            capture_output=True, timeout=timeout)
         if r.returncode != 0:
-            raise VitaError("FTP 失败：%s" % r.stderr.decode("utf-8", "replace").strip())
+            raise VitaError("FTP failed: %s" % r.stderr.decode("utf-8", "replace").strip())
         return r.stdout
 
     def fetch(self, remote, local):
@@ -120,23 +123,23 @@ class Vita:
 
 
 class Snapshot:
-    """主机 snapshot 命令写出的文件：区间表 + 各区间内容。"""
+    """A file written by the console's snapshot command: a region table, then the region contents."""
 
     def __init__(self, path):
         self.path = path
         self.file = open(path, "rb")
         self.map = mmap.mmap(self.file.fileno(), 0, access=mmap.ACCESS_READ)
         if self.map[:8] != b"VCSNAP1\0":
-            raise VitaError("%s 不是快照文件" % path)
+            raise VitaError("%s is not a snapshot file" % path)
         count = struct.unpack_from("<I", self.map, 8)[0]
         offset = 12 + count * 8
-        self.regions = []                         # (地址, 大小, 文件偏移)
+        self.regions = []                         # (address, size, file offset)
         for i in range(count):
             addr, size = struct.unpack_from("<II", self.map, 12 + i * 8)
             self.regions.append((addr, size, offset))
             offset += size
         if offset != len(self.map):
-            raise VitaError("快照文件不完整（%d / %d 字节）" % (len(self.map), offset))
+            raise VitaError("snapshot file is incomplete (%d of %d bytes)" % (len(self.map), offset))
         self.starts = [r[0] for r in self.regions]
 
     def locate(self, addr, size=1):
@@ -167,7 +170,7 @@ def parse_value(text, kind):
     fmt, size, _ = TYPES[kind]
     lo, hi = (-(1 << (size * 8 - 1)), (1 << (size * 8 - 1)) - 1) if kind[0] == "i" else (0, (1 << (size * 8)) - 1)
     if not lo <= value <= hi:
-        raise VitaError("%s 超出 %s 的范围" % (text, kind))
+        raise VitaError("%s does not fit in %s" % (text, kind))
     return value
 
 
@@ -180,7 +183,7 @@ def same(a, b, kind):
 
 
 def search_exact(snap, value, kind, aligned=True):
-    """在整个快照里找等于 value 的位置，返回地址数组。"""
+    """Find every position in the snapshot that holds value; returns an array of addresses."""
     needle = encode(value, kind)
     size = len(needle)
     out = array.array("I")
@@ -196,7 +199,7 @@ def search_exact(snap, value, kind, aligned=True):
 
 
 def compare_all(old, new, op, kind, amount=None):
-    """数值未知时的第一轮筛选：整块对比两张快照，返回满足 op 的地址。"""
+    """First refinement after an unknown-value search: compare two whole snapshots."""
     fmt, size, np_type = TYPES[kind]
     out = array.array("I")
     for start, length, offset in new.regions:
@@ -208,7 +211,7 @@ def compare_all(old, new, op, kind, amount=None):
                 continue
             a = old.map[old_off:old_off + n]
             b = new.map[offset + rel:offset + rel + n]
-            if a == b:                                # 绝大多数内存没变，整块跳过
+            if a == b:                                # most memory is unchanged; skip it in bulk
                 continue
             base = start + rel
             if numpy is not None:
@@ -245,11 +248,11 @@ def keep(old_value, new_value, op, kind, value=None):
         return new_value > old_value if value is None else same(new_value - old_value, value, kind)
     if op == "dec":
         return new_value < old_value if value is None else same(old_value - new_value, value, kind)
-    raise VitaError("未知的筛选条件 %s" % op)
+    raise VitaError("unknown refinement %s" % op)
 
 
 class Session:
-    """一次搜索的状态，存放在 ~/.vcmem/<游戏ID>/ 下。"""
+    """State of one search, kept under ~/.vcmem/<TITLEID>/."""
 
     def __init__(self, vita, root=None):
         self.vita = vita
@@ -269,7 +272,7 @@ class Session:
             parts = line.split()
             if len(parts) >= 3 and "game" in parts[2:]:
                 return parts[0]
-        raise VitaError("主机上没有正在运行的游戏")
+        raise VitaError("no game is running on the console")
 
     def save(self, candidates=None):
         if candidates is not None:
@@ -290,7 +293,7 @@ class Session:
         return os.path.join(self.dir, "%s.snap" % which)
 
     def snapshot(self, start=None, end=None):
-        """让主机拍快照并取回来；上一张快照保留为 prev。"""
+        """Have the console take a snapshot and fetch it; the previous one is kept as prev."""
         self.vita.mkdir(REMOTE_DIR)
         remote = REMOTE_DIR + "/snapshot.bin"
         command = "snapshot game %s" % remote
@@ -301,11 +304,11 @@ class Session:
         if os.path.exists(self.snap_path("last")):
             os.replace(self.snap_path("last"), self.snap_path("prev"))
         self.vita.fetch(remote, self.snap_path("last"))
-        print("%s（用时 %.0f 秒）" % (reply, time.time() - began), file=sys.stderr)
+        print("%s (%.0f s)" % (reply, time.time() - began), file=sys.stderr)
         return Snapshot(self.snap_path("last"))
 
     def modules(self):
-        """解析 modules 命令的输出：[(名称, 路径, [(段号, 地址, 大小)])]。"""
+        """Parse the modules command output: [(name, path, [(segment, address, size)])]."""
         remote = REMOTE_DIR + "/modules.txt"
         self.vita.mkdir(REMOTE_DIR)
         self.vita.ok("modules game %s" % remote)
@@ -325,15 +328,15 @@ class Session:
 
 
 def describe(addr, modules):
-    """把地址标注成“模块 段 偏移”，不在任何模块里的就是堆内存。"""
+    """Label an address as module, segment and offset; anything outside a module is heap."""
     for index, (name, _path, segments) in enumerate(modules):
         for seg, start, size in segments:
             if start <= addr < start + size:
                 return "%s seg%d+0x%x" % (name, seg, addr - start), index, seg, addr - start
-    return "堆/动态内存", None, None, None
+    return "heap", None, None, None
 
 
-# ------------------------------------------------------------------ 子命令
+# ------------------------------------------------------------- subcommands
 
 
 def cmd_raw(vita, args):
@@ -347,33 +350,34 @@ def cmd_search(vita, args):
     s.meta = {"type": kind, "unknown": args.value == "unknown", "history": ["search " + args.value]}
     if args.value == "unknown":
         s.save(array.array("I"))
-        print("已记录初始快照（%.0f MB）。在游戏里让数值变化后，用 refine changed / inc / dec 继续。" % (snap.total() / 1e6))
+        print("Initial snapshot recorded (%.0f MB). Change the value in the game, then refine changed / inc / dec."
+              % (snap.total() / 1e6))
         return
     found = search_exact(snap, parse_value(args.value, kind), kind, not args.unaligned)
     s.save(found)
-    print("找到 %d 个候选地址。让数值变化后用 refine 继续筛选。" % len(found))
+    print("Found %d candidates. Change the value in the game, then refine." % len(found))
 
 
 def cmd_refine(vita, args):
     s = Session(vita)
     if not s.meta:
-        raise VitaError("还没有搜索记录，先执行 search")
+        raise VitaError("no search in progress; run search first")
     kind = s.meta["type"]
     fmt, size, _ = TYPES[kind]
     op = args.op
     value = parse_value(args.value, kind) if args.value is not None else None
     if op == "eq" and value is None:
-        raise VitaError("refine eq 需要给出数值")
+        raise VitaError("refine eq needs a value")
     old_candidates = s.candidates()
 
-    if s.meta.get("unknown"):                         # 数值未知后的第一轮：整块对比
+    if s.meta.get("unknown"):                         # first pass after an unknown-value search
         if op not in ("changed", "inc", "dec"):
-            raise VitaError("数值未知时，第一轮筛选只能用 changed、inc 或 dec")
+            raise VitaError("after search unknown, the first refinement must be changed, inc or dec")
         new = s.snapshot()
         old = Snapshot(s.snap_path("prev"))
         result = compare_all(old, new, op, kind, value)
         s.meta["unknown"] = False
-    elif len(old_candidates) <= LIVE_LIMIT:           # 候选很少：直接读内存，前值取自上一轮记录
+    elif len(old_candidates) <= LIVE_LIMIT:           # few candidates: read them live
         previous = s.meta.get("values", {})
         result = array.array("I")
         values = {}
@@ -387,7 +391,7 @@ def cmd_refine(vita, args):
                 result.append(addr)
                 values[str(addr)] = now
         s.meta["values"] = values
-    else:                                             # 候选较多：只对候选所在范围拍快照
+    else:                                             # many candidates: snapshot only the range they span
         lo = min(old_candidates) & ~0xFFF
         hi = (max(old_candidates) + 0x1000) & ~0xFFF
         new = s.snapshot(lo, hi)
@@ -397,7 +401,7 @@ def cmd_refine(vita, args):
         s.meta.pop("values", None)
     s.meta.setdefault("history", []).append("refine %s%s" % (op, "" if args.value is None else " " + args.value))
     s.save(result)
-    print("剩余 %d 个候选地址。" % len(result))
+    print("%d candidates left." % len(result))
     if 0 < len(result) <= 40:
         show(s, result)
 
@@ -407,17 +411,17 @@ def show(s, candidates, limit=40):
     modules = s.modules()
     for addr in list(candidates)[:limit]:
         raw = s.peek(addr, size)
-        value = struct.unpack(fmt, raw)[0] if raw else "读取失败"
+        value = struct.unpack(fmt, raw)[0] if raw else "unreadable"
         print("0x%08x  %-12s %s" % (addr, value, describe(addr, modules)[0]))
     if len(candidates) > limit:
-        print("……共 %d 个，只显示前 %d 个" % (len(candidates), limit))
+        print("... %d in total, showing the first %d" % (len(candidates), limit))
 
 
 def cmd_list(vita, args):
     s = Session(vita)
     candidates = s.candidates()
-    print("游戏 %s，类型 %s，%d 个候选地址；步骤：%s" % (
-        s.title, s.meta.get("type"), len(candidates), " → ".join(s.meta.get("history", []))))
+    print("Game %s, type %s, %d candidates; steps: %s" % (
+        s.title, s.meta.get("type"), len(candidates), " -> ".join(s.meta.get("history", []))))
     show(s, candidates, args.count)
 
 
@@ -425,7 +429,7 @@ def cmd_peek(vita, args):
     s = Session(vita)
     raw = s.peek(int(args.address, 0), args.length)
     if raw is None:
-        raise VitaError("读取失败")
+        raise VitaError("cannot read that address")
     for i in range(0, len(raw), 16):
         row = raw[i:i + 16]
         print("0x%08x  %-47s  %s" % (int(args.address, 0) + i, row.hex(" "),
@@ -443,11 +447,11 @@ def cmd_freeze(vita, args):
 
 
 def cmd_pointer(vita, args):
-    """在最近一张快照里找指向目标附近的指针，优先列出位于模块数据段里的（重启后不变）。"""
+    """Find pointers to an address in the last snapshot, listing those in module segments first."""
     s = Session(vita)
     target = int(args.address, 0)
     if not os.path.exists(s.snap_path("last")):
-        raise VitaError("还没有快照，先执行 search 或 snap")
+        raise VitaError("no snapshot yet; run search or snap first")
     snap = Snapshot(s.snap_path("last"))
     modules = s.modules()
     low = target - args.max_offset
@@ -463,20 +467,20 @@ def cmd_pointer(vita, args):
                     hits.append((start + i * 4, word))
     static = [(a, w, describe(a, modules)) for a, w in hits]
     static.sort(key=lambda h: (h[2][1] is None, target - h[1]))
-    print("找到 %d 个指向 0x%08x 附近（偏移不超过 0x%x）的指针：" % (len(hits), target, args.max_offset))
+    print("%d pointers to within 0x%x below 0x%08x:" % (len(hits), args.max_offset, target))
     for addr, word, (text, _index, _seg, _off) in static[:args.count]:
-        print("0x%08x -> 0x%08x  偏移 +0x%x  %s" % (addr, word, target - word, text))
+        print("0x%08x -> 0x%08x  offset +0x%x  %s" % (addr, word, target - word, text))
     if not any(h[2][1] is not None for h in static):
-        print("没有位于模块数据段里的指针；可以对上面某个指针所在的地址再做一次 pointer，找二级指针。")
+        print("None of them is in a module segment. Run pointer on one of the addresses above to look one level up.")
 
 
 def cheat_code(s, addr, value, kind, name, pointer=None):
-    """生成 VitaCheat 的 .psv 代码。静态地址写成模块相对形式，重启和不同版本间更稳定。"""
+    """Build a VitaCheat .psv code. Addresses in a module are written module-relative."""
     size_digit = {1: "0", 2: "1", 4: "2"}[TYPES[kind][1]]
     data = int.from_bytes(encode(value, kind), "little")
     modules = s.modules()
     lines = ["_V0 %s" % name]
-    if pointer is not None:                           # 一级指针：指针地址 + 偏移
+    if pointer is not None:                           # one-level pointer: pointer address plus offset
         base, offset = pointer
         _text, index, seg, rel = describe(base, modules)
         if index is not None:
@@ -487,7 +491,7 @@ def cheat_code(s, addr, value, kind, name, pointer=None):
         return lines
     _text, index, seg, rel = describe(addr, modules)
     if index is None:
-        lines.append("# 注意：这个地址在动态内存里，重启游戏后很可能失效，建议先用 pointer 找指针")
+        lines.append("# Heap address: this code will probably stop working after the game restarts.")
         lines.append("$0%s00 %08X %08X" % (size_digit, addr, data))
     else:
         lines.append("$B2%02X %08X 00000000" % (index, seg))
@@ -521,12 +525,12 @@ def cmd_export(vita, args):
         try:
             current.decode("utf-8")
         except UnicodeDecodeError:
-            encoding = "gbk"                          # 老的中文库是 GBK 编码，保持一致
+            encoding = "gbk"                          # older Chinese cheat files are GBK; keep their encoding
         updated = os.path.join(tmp, "updated")
         with open(updated, "wb") as f:
             f.write(current.rstrip(b"\r\n") + b"\r\n\r\n" + text.replace("\n", "\r\n").encode(encoding, "replace") + b"\r\n")
         vita.upload(updated, remote)
-    print("已追加到 %s（原文件备份为 .bak）。在 VitaCheat 菜单里重新载入金手指后可见。" % remote)
+    print("Appended to %s (previous file kept as .bak). Reload the cheats in VitaCheat to see it." % remote)
 
 
 def write_png(path, width, height, rgb):
@@ -544,84 +548,84 @@ def cmd_shot(vita, args):
     print(vita.ok("screenshot %s" % remote), file=sys.stderr)
     data = vita.read(remote)
     if data[:8] != b"VCFB1\0\0\0":
-        raise VitaError("截图文件格式不对")
+        raise VitaError("unexpected screenshot file format")
     width, height, pitch, _fmt = struct.unpack_from("<IIII", data, 8)
     pixels = memoryview(data)[24:]
     rgb = bytearray(width * height * 3)
     for y in range(height):
         row = pixels[y * pitch * 4:y * pitch * 4 + width * 4]
-        rgb[y * width * 3:(y + 1) * width * 3:3] = row[0::4]        # 主机上是 R、G、B、A 的顺序
+        rgb[y * width * 3:(y + 1) * width * 3:3] = row[0::4]        # pixels are R, G, B, A on the console
         rgb[y * width * 3 + 1:(y + 1) * width * 3:3] = row[1::4]
         rgb[y * width * 3 + 2:(y + 1) * width * 3:3] = row[2::4]
     write_png(args.output, width, height, bytes(rgb))
-    print("已保存 %s（%dx%d）" % (args.output, width, height))
+    print("Saved %s (%dx%d)" % (args.output, width, height))
 
 
 def cmd_snap(vita, args):
     s = Session(vita)
     snap = s.snapshot()
-    print("快照 %d 个区间，共 %.0f MB，保存在 %s" % (len(snap.regions), snap.total() / 1e6, snap.path))
+    print("Snapshot of %d regions, %.0f MB, saved as %s" % (len(snap.regions), snap.total() / 1e6, snap.path))
 
 
 def main(argv=None):
-    p = argparse.ArgumentParser(description="通过 vitacompanion 搜索和修改 PS Vita 游戏内存")
-    p.add_argument("--host", default=os.environ.get("VITA_HOST"), help="主机 IP，也可以用环境变量 VITA_HOST")
+    p = argparse.ArgumentParser(description="Search and modify PS Vita game memory through VitaCompanion")
+    p.add_argument("--host", default=os.environ.get("VITA_HOST"), help="console IP address; defaults to the VITA_HOST environment variable")
     sub = p.add_subparsers(dest="command", required=True)
     for name in ("ps", "modules", "maps", "pause", "resume", "version"):
-        q = sub.add_parser(name, help="直接转发给主机的 %s 命令" % name)
+        q = sub.add_parser(name, help="send the %s command to the console as is" % name)
         q.add_argument("rest", nargs="*")
         q.set_defaults(func=cmd_raw)
-    q = sub.add_parser("unfreeze", help="取消全部锁定")
+    q = sub.add_parser("unfreeze", help="stop freezing every value")
     q.set_defaults(func=lambda vita, args: print(vita.ok("freeze clear")))
-    q = sub.add_parser("frozen", help="列出锁定中的地址")
+    q = sub.add_parser("frozen", help="list the frozen values")
     q.set_defaults(func=lambda vita, args: print(vita.ok("freeze list")))
-    q = sub.add_parser("snap", help="只拍一张快照")
+    q = sub.add_parser("snap", help="take a snapshot without searching")
     q.set_defaults(func=cmd_snap)
-    q = sub.add_parser("search", help="开始新的搜索：给出当前数值，或 unknown")
+    q = sub.add_parser("search", help="start a search: the current value, or unknown")
     q.add_argument("value")
     q.add_argument("-t", "--type", choices=TYPES, default="u32")
-    q.add_argument("--unaligned", action="store_true", help="不要求地址按数值宽度对齐")
+    q.add_argument("--unaligned", action="store_true", help="also match addresses not aligned to the value size")
     q.set_defaults(func=cmd_search)
-    q = sub.add_parser("refine", help="筛选：eq 数值 | changed | unchanged | inc [变化量] | dec [变化量]")
+    q = sub.add_parser("refine", help="filter: eq VALUE | changed | unchanged | inc [AMOUNT] | dec [AMOUNT]")
     q.add_argument("op", choices=["eq", "changed", "unchanged", "inc", "dec"])
     q.add_argument("value", nargs="?")
     q.set_defaults(func=cmd_refine)
-    q = sub.add_parser("list", help="列出候选地址和当前值")
+    q = sub.add_parser("list", help="list the candidates and their live values")
     q.add_argument("-n", "--count", type=int, default=40)
     q.set_defaults(func=cmd_list)
-    q = sub.add_parser("peek", help="读内存")
+    q = sub.add_parser("peek", help="read memory")
     q.add_argument("address")
     q.add_argument("length", nargs="?", type=int, default=64)
     q.set_defaults(func=cmd_peek)
-    for name, func, text in (("poke", cmd_poke, "写内存"), ("freeze", cmd_freeze, "锁定某个地址的值")):
+    for name, func, text in (("poke", cmd_poke, "write memory"), ("freeze", cmd_freeze, "keep a value frozen")):
         q = sub.add_parser(name, help=text)
         q.add_argument("address")
         q.add_argument("value")
         q.add_argument("-t", "--type", choices=TYPES, default="u32")
         q.set_defaults(func=func)
-    q = sub.add_parser("pointer", help="找指向某个地址的指针")
+    q = sub.add_parser("pointer", help="find pointers to an address")
     q.add_argument("address")
     q.add_argument("--max-offset", type=lambda v: int(v, 0), default=0x1000)
     q.add_argument("-n", "--count", type=int, default=30)
     q.set_defaults(func=cmd_pointer)
-    q = sub.add_parser("export", help="生成 VitaCheat 代码")
+    q = sub.add_parser("export", help="print a VitaCheat code")
     q.add_argument("address")
     q.add_argument("value")
     q.add_argument("-t", "--type", choices=TYPES, default="u32")
-    q.add_argument("--name", default="新金手指")
-    q.add_argument("--pointer", help="写成一级指针代码：指针地址+偏移，例如 0x81234560+0x1c")
-    q.add_argument("--install", action="store_true", help="追加到主机上的 vitacheat/db/<游戏ID>.psv")
+    q.add_argument("--name", default="New cheat")
+    q.add_argument("--pointer", help="write a one-level pointer code: BASE+OFFSET, e.g. 0x81234560+0x1c")
+    q.add_argument("--install", action="store_true", help="append it to vitacheat/db/<TITLEID>.psv on the console")
     q.set_defaults(func=cmd_export)
-    q = sub.add_parser("shot", help="截取主机画面保存为 PNG")
+    q = sub.add_parser("shot", help="save the console screen as a PNG")
     q.add_argument("output")
     q.set_defaults(func=cmd_shot)
     args = p.parse_args(argv)
     if not args.host:
-        p.error("请用 --host 或环境变量 VITA_HOST 指定主机 IP")
+        p.error("give the console address with --host or the VITA_HOST environment variable")
     try:
         args.func(Vita(args.host), args)
     except VitaError as e:
-        sys.exit("错误：%s" % e)
+        sys.exit("Error: %s" % e)
 
 
 if __name__ == "__main__":

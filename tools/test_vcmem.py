@@ -1,4 +1,4 @@
-"""vcmem 的本地测试：用内存里的假主机代替真实的 PS Vita。"""
+"""Tests for vcmem that replace the PS Vita with an in-memory fake."""
 import contextlib
 import io
 import os
@@ -112,20 +112,20 @@ class VcmemTests(unittest.TestCase):
         money = HEAP + 0x1230
         for addr in (money, HEAP + 0x40, SEG1 + 0x100, SEG0 + 0x10):
             v.w32(addr, 1500)
-        v.mem[HEAP][0x2001:0x2005] = struct.pack("<I", 1500)        # 未对齐的匹配应被忽略
-        self.assertIn("找到 4 个候选地址", self.run_cmd("search", "1500"))
+        v.mem[HEAP][0x2001:0x2005] = struct.pack("<I", 1500)        # an unaligned match is ignored
+        self.assertIn("Found 4 candidates", self.run_cmd("search", "1500"))
         v.w32(money, 1320)
         v.w32(HEAP + 0x40, 1320)
         v.w32(SEG1 + 0x100, 7)
-        out = self.run_cmd("refine", "eq", "1320")                  # 候选少：逐个读内存
-        self.assertIn("剩余 2 个候选地址", out)
+        out = self.run_cmd("refine", "eq", "1320")                  # few candidates: read live
+        self.assertIn("2 candidates left", out)
         self.assertFalse(any(c.startswith("snapshot") for c in v.sent[-6:]))
         v.w32(money, 1000)
         out = self.run_cmd("refine", "dec")
-        self.assertIn("剩余 1 个候选地址", out)
+        self.assertIn("1 candidates left", out)
         self.assertEqual(self.candidates(), [money])
         self.assertIn("0x%08x  1000" % money, out)
-        self.assertIn("堆/动态内存", out)
+        self.assertIn("heap", out)
         self.assertIn("refine eq 1320", self.run_cmd("list"))
 
     def test_many_candidates_use_ranged_snapshot(self):
@@ -137,10 +137,10 @@ class VcmemTests(unittest.TestCase):
         v.w32(HEAP + 8, 6)
         v.w32(HEAP + 400, 9)
         out = self.run_cmd("refine", "changed")
-        self.assertIn("剩余 2 个候选地址", out)
+        self.assertIn("2 candidates left", out)
         self.assertTrue(any(c.startswith("snapshot game") and "0x82000000 0x82001000" in c for c in v.sent))
         v.w32(HEAP + 8, 7)
-        self.assertIn("剩余 1 个", self.run_cmd("refine", "unchanged"))
+        self.assertIn("1 candidates left", self.run_cmd("refine", "unchanged"))
         self.assertEqual(self.candidates(), [HEAP + 400])
 
     def test_unknown_value_flow(self):
@@ -149,25 +149,25 @@ class VcmemTests(unittest.TestCase):
         v.w32(hp, 100)
         v.w32(HEAP + 0x500, 40)
         v.w32(SEG1 + 0x20, 9)
-        self.assertIn("已记录初始快照", self.run_cmd("search", "unknown"))
+        self.assertIn("Initial snapshot recorded", self.run_cmd("search", "unknown"))
         with self.assertRaises(SystemExit):
             self.run_cmd("refine", "unchanged")
         v.w32(hp, 80)
         v.w32(HEAP + 0x500, 55)
         v.w32(SEG1 + 0x20, 1)
-        self.assertIn("剩余 2 个候选地址", self.run_cmd("refine", "dec"))
+        self.assertIn("2 candidates left", self.run_cmd("refine", "dec"))
         self.assertEqual(sorted(self.candidates()), sorted([hp, SEG1 + 0x20]))
         v.w32(hp, 60)
-        self.assertIn("剩余 1 个", self.run_cmd("refine", "dec", "20"))
+        self.assertIn("1 candidates left", self.run_cmd("refine", "dec", "20"))
         self.assertEqual(self.candidates(), [hp])
 
     def test_float_and_small_types(self):
         v = self.vita
         struct.pack_into("<f", v.mem[HEAP], 0x10, 12.5)
         v.mem[HEAP][0x21] = 200
-        self.assertIn("找到 1 个", self.run_cmd("search", "12.5", "-t", "f32"))
+        self.assertIn("Found 1 candidates", self.run_cmd("search", "12.5", "-t", "f32"))
         self.assertEqual(self.candidates(), [HEAP + 0x10])
-        self.assertIn("找到 1 个", self.run_cmd("search", "200", "-t", "u8"))
+        self.assertIn("Found 1 candidates", self.run_cmd("search", "200", "-t", "u8"))
         self.assertEqual(self.candidates(), [HEAP + 0x21])
         with self.assertRaises(SystemExit):
             self.run_cmd("search", "300", "-t", "u8")
@@ -176,8 +176,8 @@ class VcmemTests(unittest.TestCase):
         v = self.vita
         target = HEAP + 0x101C
         v.w32(target, 1)
-        v.w32(SEG1 + 0x40, HEAP + 0x1000)          # 数据段里的指针，偏移 0x1c
-        v.w32(HEAP + 0x3000, target)               # 堆里的指针，偏移 0
+        v.w32(SEG1 + 0x40, HEAP + 0x1000)          # pointer in the data segment, offset 0x1c
+        v.w32(HEAP + 0x3000, target)               # pointer on the heap, offset 0
         self.run_cmd("search", "1")
         self.assertIn("Wrote 4 bytes", self.run_cmd("poke", "0x%x" % target, "99999"))
         self.assertEqual(struct.unpack_from("<I", v.mem[HEAP], 0x101C)[0], 99999)
@@ -185,23 +185,27 @@ class VcmemTests(unittest.TestCase):
         out = self.run_cmd("pointer", "0x%x" % target)
         lines = [l for l in out.splitlines() if "->" in l]
         self.assertEqual(len(lines), 2)
-        self.assertIn("0x81010040 -> 0x82001000  偏移 +0x1c  eboot seg1+0x40", lines[0])
+        self.assertIn("0x81010040 -> 0x82001000  offset +0x1c  eboot seg1+0x40", lines[0])
 
-        out = self.run_cmd("export", "0x81010100", "255", "-t", "u16", "--name", "测试")
-        self.assertEqual(out.strip().splitlines(), ["_V0 测试", "$B200 00000001 00000000", "$0100 00000100 000000FF"])
+        out = self.run_cmd("export", "0x81010100", "255", "-t", "u16", "--name", "Test")
+        self.assertEqual(out.strip().splitlines(), ["_V0 Test", "$B200 00000001 00000000", "$0100 00000100 000000FF"])
         out = self.run_cmd("export", "0x%x" % target, "99999", "--pointer", "0x81010040+0x1c")
         self.assertEqual(out.strip().splitlines()[1:],
                          ["$B200 00000001 00000000", "$3201 00000040 0000001C", "$3300 00000000 0001869F"])
         out = self.run_cmd("export", "0x%x" % target, "5")
         self.assertIn("$0200 8200101C 00000005", out)
-        self.assertIn("动态内存", out)
+        self.assertIn("Heap address", out)
 
-        v.files["ux0:vitacheat/db/TEST00001.psv"] = "# 标题\r\n_V0 旧的\r\n$0200 81000000 00000001\r\n".encode("gbk")
-        self.run_cmd("export", "0x81010100", "255", "--name", "新的", "--install")
+        # An existing GBK-encoded file with non-ASCII names must keep its encoding.
+        old_name, new_name = "\u91d1\u94b1", "\u7b49\u7ea7"
+        v.files["ux0:vitacheat/db/TEST00001.psv"] = (
+            "# title\r\n_V0 %s\r\n$0200 81000000 00000001\r\n" % old_name).encode("gbk")
+        self.run_cmd("export", "0x81010100", "255", "--name", new_name, "--install")
         installed = v.files["ux0:vitacheat/db/TEST00001.psv"].decode("gbk")
-        self.assertTrue(installed.startswith("# 标题\r\n_V0 旧的\r\n"))
-        self.assertTrue(installed.endswith("\r\n\r\n_V0 新的\r\n$B200 00000001 00000000\r\n$0200 00000100 000000FF\r\n"))
-        self.assertIn("旧的", v.files["ux0:vitacheat/db/TEST00001.psv.bak"].decode("gbk"))
+        self.assertTrue(installed.startswith("# title\r\n_V0 %s\r\n" % old_name))
+        self.assertTrue(installed.endswith(
+            "\r\n\r\n_V0 %s\r\n$B200 00000001 00000000\r\n$0200 00000100 000000FF\r\n" % new_name))
+        self.assertIn(old_name, v.files["ux0:vitacheat/db/TEST00001.psv.bak"].decode("gbk"))
 
     def test_screenshot_to_png(self):
         path = os.path.join(self.tmp.name, "shot.png")
