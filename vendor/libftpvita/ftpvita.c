@@ -40,6 +40,12 @@
 #define DEFAULT_FILE_BUF_SIZE (4 * 1024 * 1024)
 #define DATA_SOCKET_TIMEOUT_US (15 * 1000 * 1000)
 #define CONTROL_SOCKET_SEND_TIMEOUT_US (15 * 1000 * 1000)
+/* A client that vanished without closing its socket (Wi-Fi drop, sleep,
+ * killed process) would otherwise keep its worker and slot forever. */
+#define CONTROL_SOCKET_IDLE_TIMEOUT_US (10 * 60 * 1000 * 1000)
+/* Bound every wait in ftpvita_fini() so a stuck worker cannot hang the
+ * caller. A thread that does not end in time is abandoned. */
+#define THREAD_STOP_TIMEOUT_US (3 * 1000 * 1000)
 #define SERVER_START_TIMEOUT_MS 5000
 #define ASCII_INPUT_SIZE 4096
 #define ASCII_OUTPUT_SIZE (ASCII_INPUT_SIZE * 2 + 2)
@@ -92,6 +98,7 @@ static SceUID client_list_mtx = -1;
 
 static int netctl_init = -1;
 static int net_init = -1;
+static unsigned int abandoned_threads = 0;
 
 #if FTPVITA_ENABLE_LOGGING == 1
 static void (*info_log_cb)(const char *) = NULL;
@@ -1724,7 +1731,8 @@ static void client_list_thread_end()
 	const int socket_abort_flags = SCE_NET_SOCKET_ABORT_FLAG_RCV_PRESERVATION |
 				SCE_NET_SOCKET_ABORT_FLAG_SND_PRESERVATION;
 
-	sceKernelLockMutex(client_list_mtx, 1, NULL);
+	SceUInt lock_timeout = THREAD_STOP_TIMEOUT_US;
+	int locked = sceKernelLockMutex(client_list_mtx, 1, &lock_timeout) >= 0;
 
 	clients = client_list;
 	client_list = NULL;
@@ -1734,7 +1742,8 @@ static void client_list_thread_end()
 		it->cleanup_by_server = 1;
 	}
 
-	sceKernelUnlockMutex(client_list_mtx, 1);
+	if (locked)
+		sceKernelUnlockMutex(client_list_mtx, 1);
 
 	/* Abort every client before waiting so one stuck worker cannot delay
 	 * cancellation of all of the others. */
@@ -1753,9 +1762,14 @@ static void client_list_thread_end()
 	/* Wait for each client thread and release its server-owned state. */
 	for (it = clients; it; it = next) {
 		next = it->next;
-		/* Wait until the client threads ends */
-		sceKernelWaitThreadEnd(it->thid, NULL, NULL);
-		free(it);
+		SceUInt wait_timeout = THREAD_STOP_TIMEOUT_US;
+		/* Wait until the client threads ends. A worker that does not end
+		 * keeps its state: freeing it under a live thread is worse than
+		 * leaking it. */
+		if (sceKernelWaitThreadEnd(it->thid, NULL, &wait_timeout) >= 0)
+			free(it);
+		else
+			abandoned_threads++;
 	}
 }
 
@@ -1970,6 +1984,11 @@ static int server_thread(SceSize args, void *argp)
 			DEBUG("New connection, client fd: 0x%08X\n", client_sockfd);
 			socket_set_send_timeout(client_sockfd,
 				CONTROL_SOCKET_SEND_TIMEOUT_US);
+			{
+				int idle_us = CONTROL_SOCKET_IDLE_TIMEOUT_US;
+				sceNetSetsockopt(client_sockfd, SCE_NET_SOL_SOCKET,
+					SCE_NET_SO_RCVTIMEO, &idle_us, sizeof(idle_us));
+			}
 
 			/* Get the client's IP address */
 			char remote_ip[16];
@@ -2247,13 +2266,21 @@ void ftpvita_fini()
 		/* In order to "stop" the blocking sceNetAccept,
 		 * we have to close the server socket; this way
 		 * the accept call will return an error */
+		int server_ended = 1;
 		server_stopping = 1;
-		if (server_sockfd >= 0)
+		if (server_sockfd >= 0) {
+			sceNetSocketAbort(server_sockfd, 0);
 			sceNetSocketClose(server_sockfd);
+		}
 
 		/* Wait until the server threads ends */
-		if (server_thid >= 0)
-			sceKernelWaitThreadEnd(server_thid, NULL, NULL);
+		if (server_thid >= 0) {
+			SceUInt wait_timeout = THREAD_STOP_TIMEOUT_US;
+			if (sceKernelWaitThreadEnd(server_thid, NULL, &wait_timeout) < 0) {
+				server_ended = 0;
+				abandoned_threads++;
+			}
+		}
 		server_thid = -1;
 		server_sockfd = -1;
 
@@ -2263,8 +2290,9 @@ void ftpvita_fini()
 		if (client_list_mtx >= 0)
 			client_list_thread_end();
 
-		/* Delete the client list mutex */
-		if (client_list_mtx >= 0)
+		/* Delete the client list mutex. An abandoned server thread may
+		 * still be waiting on it, so leave it in place in that case. */
+		if (client_list_mtx >= 0 && server_ended)
 			sceKernelDeleteMutex(client_list_mtx);
 		client_list_mtx = -1;
 
@@ -2284,6 +2312,77 @@ void ftpvita_fini()
 		net_memory = NULL;
 		server_start_state = 0;
 	}
+}
+
+static int append_report(char *buf, size_t size, size_t *used,
+	const char *fmt, ...)
+{
+	va_list args;
+	int written;
+
+	if (*used >= size)
+		return 0;
+	va_start(args, fmt);
+	written = vsnprintf(buf + *used, size - *used, fmt, args);
+	va_end(args);
+	if (written < 0)
+		return 0;
+	*used += (size_t)written < size - *used ? (size_t)written : size - *used - 1;
+	return 1;
+}
+
+static void append_thread_report(char *buf, size_t size, size_t *used,
+	const char *label, SceUID thid)
+{
+	SceKernelThreadInfo info;
+
+	memset(&info, 0, sizeof(info));
+	info.size = sizeof(info);
+	if (thid < 0) {
+		append_report(buf, size, used, "%s: none\n", label);
+	} else if (sceKernelGetThreadInfo(thid, &info) < 0) {
+		append_report(buf, size, used, "%s: 0x%08X gone\n", label,
+			(unsigned int)thid);
+	} else {
+		append_report(buf, size, used,
+			"%s: 0x%08X status=0x%X wait=0x%X waitid=0x%08X\n",
+			label, (unsigned int)thid, (unsigned int)info.status,
+			(unsigned int)info.waitType, (unsigned int)info.waitId);
+	}
+}
+
+int ftpvita_status_report(char *buf, size_t size)
+{
+	size_t used = 0;
+	ftpvita_client_info_t *it;
+	SceUInt lock_timeout = 500 * 1000;
+	int locked;
+
+	if (!buf || size == 0)
+		return -1;
+	buf[0] = '\0';
+
+	append_report(buf, size, &used,
+		"initialized=%d port=%d socket=%d stopping=%d clients=%d/%d "
+		"abandoned=%u\n",
+		ftp_initialized, FTP_PORT, server_sockfd, server_stopping,
+		number_clients, MAX_CLIENTS, abandoned_threads);
+	append_thread_report(buf, size, &used, "server", server_thid);
+
+	if (client_list_mtx < 0)
+		return (int)used;
+	locked = sceKernelLockMutex(client_list_mtx, 1, &lock_timeout) >= 0;
+	if (!locked) {
+		append_report(buf, size, &used, "client list: mutex busy\n");
+		return (int)used;
+	}
+	for (it = client_list; it; it = it->next) {
+		char label[32];
+		snprintf(label, sizeof(label), "client %d", it->num);
+		append_thread_report(buf, size, &used, label, it->thid);
+	}
+	sceKernelUnlockMutex(client_list_mtx, 1);
+	return (int)used;
 }
 
 int ftpvita_is_initialized()

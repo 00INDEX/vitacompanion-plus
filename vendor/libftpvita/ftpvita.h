@@ -19,6 +19,8 @@ int ftpvita_init(char *vita_ip, unsigned short int *vita_port);
 int ftpvita_init_existing_network(char *vita_ip, unsigned short int *vita_port);
 void ftpvita_fini();
 int ftpvita_is_initialized();
+/* Writes a short text report of the server and client threads. */
+int ftpvita_status_report(char *buf, size_t size);
 int ftpvita_add_device(const char *devname);
 int ftpvita_del_device(const char *devname);
 void ftpvita_set_info_log_cb(ftpvita_log_cb_t cb);

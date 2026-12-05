@@ -122,6 +122,12 @@ class CommandFeatureTests(unittest.TestCase):
                 (void)delay;
                 return 0;
             }
+            void net_ftp_request_restart(void) {}
+            void net_ftp_status(char *buf, unsigned int size)
+            {
+                (void)buf;
+                (void)size;
+            }
             void nosleep_set_enabled(bool enabled) { (void)enabled; }
             bool nosleep_is_enabled(void) { return false; }
             bool input_is_ready(void) { return false; }
@@ -244,6 +250,7 @@ class CommandFeatureTests(unittest.TestCase):
                     "Command   \t\tDescription\n"
                     "dump      \t\tDump process memory to a file\n"
                     "freeze    \t\tKeep a memory value written: add, list, del, clear\n"
+                    "ftp       \t\tShow or restart the FTP server: status, restart\n"
                     "help      \t\tDisplay this help screen\n"
                     "launch    \t\tLaunch an app by Title ID\n"
                     "maps      \t\tList the memory regions of a process\n"
@@ -584,8 +591,8 @@ class CommandFeatureTests(unittest.TestCase):
         self.assertIn("vitaCompanionKernelForceReboot", public_header)
         self.assertIn("vitaCompanionKernelRequestReboot", exports)
         self.assertIn("vitaCompanionKernelForceReboot", exports)
-        self.assertIn("minor: 12", exports)
-        self.assertIn("minor: 12", user_exports)
+        self.assertIn("minor: 13", exports)
+        self.assertIn("minor: 13", user_exports)
         self.assertIn("kernel/reboot.c", cmake_source)
         self.assertIn("kernel/threadmgr_event_flag_list.S", cmake_source)
         self.assertIn("SceSysconForDriver_stub", cmake_source)

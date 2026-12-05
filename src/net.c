@@ -1,17 +1,27 @@
 #include "net.h"
 
 #include "cmd.h"
+#include "ftp_watch.h"
 #include "log.h"
 
 #include <ftpvita.h>
 #include <stdbool.h>
 #include <stdint.h>
+#include <stdio.h>
+#include <string.h>
 #include <taihen.h>
 #include <vitasdk.h>
 
 #define NETCTL_LIBRARY_NID 0xC6083AE1u
 #define NETCTL_GET_STATE_NID 0x6D26AC68u
 #define NETWORK_POLL_US (1000 * 1000)
+/* Probe the FTP greeting every 30 polls; restart after two misses. */
+#define FTP_PROBE_POLLS 30
+#define FTP_PROBE_FAILURES 2
+
+#ifndef FTP_PORT
+#define FTP_PORT 1337
+#endif
 
 extern volatile int run;
 
@@ -20,6 +30,13 @@ volatile int net_connected;
 SceUID net_thid = -1;
 static bool command_started;
 static bool ftp_started;
+static char ftp_ip[16];
+static unsigned int ftp_polls;
+static unsigned int ftp_failures;
+static unsigned int ftp_restarts;
+static int ftp_last_probe;
+static bool ftp_probe_seen;
+static volatile int ftp_restart_requested;
 
 int net_start(void)
 {
@@ -87,8 +104,78 @@ static void do_net_connected(void)
         ftpvita_add_device("xmc0:");
         ftpvita_add_device("grw0:");
 
+        memcpy(ftp_ip, vita_ip, sizeof(ftp_ip));
+        ftp_ip[sizeof(ftp_ip) - 1] = '\0';
+        ftp_polls = 0;
+        ftp_failures = 0;
+        ftp_restart_requested = 0;
+        ftp_probe_seen = false;
         ftp_started = true;
     }
+}
+
+static void ftp_restart(const char *reason)
+{
+    ftp_watch_log(reason, ftp_last_probe);
+    LOG("FTP restart: %s\n", reason);
+    ftpvita_fini();
+    ftp_started = false;
+    ftp_restarts++;
+}
+
+/* The FTP accept loop has been seen to stop answering while its port
+ * still accepts connections. Check it end to end and start it again. */
+static void ftp_watch_step(void)
+{
+    if (!ftp_started)
+        return;
+
+    if (ftp_restart_requested)
+    {
+        ftp_restart_requested = 0;
+        ftp_restart("requested");
+        return;
+    }
+
+    if (++ftp_polls < FTP_PROBE_POLLS)
+        return;
+    ftp_polls = 0;
+
+    ftp_last_probe = ftp_watch_probe(ftp_ip, FTP_PORT);
+    if (ftp_last_probe >= 0)
+    {
+        ftp_failures = 0;
+        ftp_probe_seen = true;
+        return;
+    }
+    /* Only trust a failed probe once a probe has worked on this server:
+     * if the probe itself cannot reach the port, never restart. */
+    if (ftp_probe_seen && ++ftp_failures >= FTP_PROBE_FAILURES)
+    {
+        ftp_failures = 0;
+        ftp_restart("no greeting");
+    }
+}
+
+void net_ftp_request_restart(void)
+{
+    ftp_restart_requested = 1;
+}
+
+void net_ftp_status(char *buf, unsigned int size)
+{
+    int used;
+
+    if (!buf || size == 0)
+        return;
+    used = snprintf(buf, size,
+        "running=%d restarts=%u last_probe=%d probe_ok=%d misses=%u\n",
+        ftp_started ? 1 : 0, ftp_restarts, ftp_last_probe,
+        ftp_probe_seen ? 1 : 0, ftp_failures);
+    if (used < 0 || (unsigned int)used >= size)
+        return;
+    if (ftp_started)
+        ftpvita_status_report(buf + used, size - (unsigned int)used);
 }
 
 int net_thread(unsigned int args, void* argp)
@@ -136,6 +223,7 @@ int net_thread(unsigned int args, void* argp)
             {
                 net_connected = 1;
                 do_net_connected();
+                ftp_watch_step();
             }
             else if (net_connected)
             {

@@ -110,6 +110,8 @@ add_executable(vitacompanion
         src/memory.c
         src/memory.h
         src/cmd.c
+        src/ftp_watch.c
+        src/ftp_watch.h
         src/cmd.h
         src/net.c
         src/net.h
@@ -139,6 +141,7 @@ target_compile_definitions(ftpvita PRIVATE
 )
 target_compile_definitions(vitacompanion PRIVATE
   CMD_PORT=${VITACOMPANION_CMD_PORT}
+  FTP_PORT=${VITACOMPANION_FTP_PORT}
   ENABLE_LOGGING=${VITACOMPANION_LOGGING_VALUE}
 )
 

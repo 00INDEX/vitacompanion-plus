@@ -31,6 +31,7 @@ class ShellNetworkStartupTests(unittest.TestCase):
                 int ftpvita_init_existing_network(char *, unsigned short *);
                 int ftpvita_add_device(const char *);
                 void ftpvita_fini(void);
+                int ftpvita_status_report(char *, unsigned);
             """)
             (work / "test.c").write_text(r"""
                 #include "net.h"
@@ -102,6 +103,13 @@ class ShellNetworkStartupTests(unittest.TestCase):
                     ++ftp_stops;
                     ftp_online = 0;
                 }
+
+                int ftp_watch_probe(const char *ip, unsigned short port)
+                { (void)ip; (void)port; assert(0); return -1; }
+                void ftp_watch_log(const char *reason, int probe)
+                { (void)reason; (void)probe; assert(0); }
+                int ftpvita_status_report(char *buf, unsigned size)
+                { (void)buf; (void)size; return 0; }
 
                 void ftpvita_set_file_buf_size(unsigned size)
                 { assert(size == 64 * 1024); }

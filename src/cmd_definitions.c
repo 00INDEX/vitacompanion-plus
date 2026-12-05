@@ -1,6 +1,7 @@
 #include "cmd_definitions.h"
 #include "input.h"
 #include "memory.h"
+#include "net.h"
 #include "nosleep.h"
 #include "parser.h"
 #include "promote.h"
@@ -29,6 +30,7 @@ static bool append_help_line(char **cursor, size_t *remaining,
 const cmd_definition cmd_definitions[] = {
     {.name = "dump", .description = "Dump process memory to a file", .min_arg_count = 4, .max_arg_count = 4, .validator = NULL, .executor = &cmd_dump},
     {.name = "freeze", .description = "Keep a memory value written: add, list, del, clear", .min_arg_count = 1, .max_arg_count = 4, .validator = NULL, .executor = &cmd_freeze},
+    {.name = "ftp", .description = "Show or restart the FTP server: status, restart", .min_arg_count = 1, .max_arg_count = 1, .validator = NULL, .executor = &cmd_ftp},
     {.name = "help", .description = "Display this help screen", .min_arg_count = 0, .max_arg_count = 0, .validator = NULL, .executor = &cmd_help},
     {.name = "launch", .description = "Launch an app by Title ID", .min_arg_count = 1, .max_arg_count = 1, .validator = NULL, .executor = &cmd_launch},
     {.name = "maps", .description = "List the memory regions of a process", .min_arg_count = 1, .max_arg_count = 2, .validator = NULL, .executor = &cmd_maps},
@@ -145,6 +147,19 @@ void cmd_nosleep(char **arg_list, size_t arg_count, char *res_msg) {
     strcpy(res_msg, nosleep_is_enabled() ? "No-sleep enabled.\n" : "No-sleep disabled.\n");
   } else {
     strcpy(res_msg, "Error: param should be 'on', 'off' or 'status'\n");
+  }
+}
+
+void cmd_ftp(char **arg_list, size_t arg_count, char *res_msg) {
+  (void)arg_count;
+
+  if (!strcmp(arg_list[1], "status")) {
+    net_ftp_status(res_msg, CMD_RESPONSE_MAX);
+  } else if (!strcmp(arg_list[1], "restart")) {
+    net_ftp_request_restart();
+    strcpy(res_msg, "FTP restart requested; check 'ftp status' in a few seconds.\n");
+  } else {
+    strcpy(res_msg, "Error: param should be 'status' or 'restart'\n");
   }
 }
 
