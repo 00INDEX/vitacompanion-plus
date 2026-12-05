@@ -105,33 +105,43 @@ class FtpWatchdogTests(unittest.TestCase):
                     assert(ftp_online);
                     assert(strcmp(ip, "192.168.1.20") == 0 && port == 1337);
                     ++probes;
-                    /* The first probe answers; the next two get nothing. */
-                    return probes == 1 ? 220 : -1;
+                    /* Answer, then a closed connection (ignored), then three
+                     * silent probes. */
+                    if (probes == 1)
+                        return 220;
+                    if (probes == 2)
+                        return -1;
+                    return (int)0x80410123;
+                }
+                int ftp_watch_probe_timed_out(int result)
+                {
+                    return result == (int)0x80410123;
                 }
                 void ftp_watch_log(const char *reason, int probe)
                 {
                     ++logs;
                     strcpy(last_reason, reason);
                     if (logs == 1)
-                        assert(probe == -1 && strcmp(reason, "no greeting") == 0);
+                        assert(probe == (int)0x80410123 &&
+                            strcmp(reason, "no greeting") == 0);
                 }
 
                 int sceKernelDelayThread(unsigned duration)
                 {
                     (void)duration;
                     ++polls;
-                    if (polls == 89)
-                        assert(ftp_online && probes == 2 && logs == 0);
-                    if (polls == 90)
-                        assert(!ftp_online && probes == 3 && logs == 1);
-                    if (polls == 91)
+                    if (polls == 149)
+                        assert(ftp_online && probes == 4 && logs == 0);
+                    if (polls == 150)
+                        assert(!ftp_online && probes == 5 && logs == 1);
+                    if (polls == 151)
                         assert(ftp_online && ftp_starts == 2);
-                    if (polls == 95)
+                    if (polls == 155)
                         net_ftp_request_restart();
-                    if (polls == 96)
+                    if (polls == 156)
                         assert(!ftp_online && logs == 2 &&
                             strcmp(last_reason, "requested") == 0);
-                    if (polls == 100)
+                    if (polls == 160)
                         run = 0;
                     return 0;
                 }
@@ -152,7 +162,7 @@ class FtpWatchdogTests(unittest.TestCase):
                     char status[256];
 
                     assert(net_thread(0, 0) == 0);
-                    assert(ftp_starts == 3 && ftp_stops == 2 && probes == 3);
+                    assert(ftp_starts == 3 && ftp_stops == 2 && probes == 5);
                     net_ftp_status(status, sizeof(status));
                     assert(strstr(status, "running=1 restarts=2") != NULL);
                     assert(strstr(status, "initialized=1") != NULL);
@@ -193,7 +203,9 @@ class FtpWatchdogTests(unittest.TestCase):
                 int ftpvita_status_report(char *buf, unsigned size)
                 { (void)buf; (void)size; return 0; }
                 int ftp_watch_probe(const char *ip, unsigned short port)
-                { (void)ip; (void)port; ++probes; return -1; }
+                { (void)ip; (void)port; ++probes; return (int)0x80410123; }
+                int ftp_watch_probe_timed_out(int result)
+                { return result == (int)0x80410123; }
                 void ftp_watch_log(const char *reason, int probe)
                 { (void)reason; (void)probe; assert(0); }
                 int sceKernelDelayThread(unsigned duration)
@@ -321,6 +333,12 @@ class FtpWatchdogTests(unittest.TestCase):
                     assert(ftp_watch_probe("bad", 1337) < 0);
 
                     assert(sent_quit == 2 && open_sockets == 0);
+
+                    assert(ftp_watch_probe_timed_out((int)0x80410123));
+                    assert(ftp_watch_probe_timed_out((int)0x8041013C));
+                    assert(!ftp_watch_probe_timed_out(-1));
+                    assert(!ftp_watch_probe_timed_out((int)0x8041013D));
+                    assert(!ftp_watch_probe_timed_out(220));
                     return 0;
                 }
             """, headers)

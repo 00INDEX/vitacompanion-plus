@@ -106,6 +106,8 @@ class ShellNetworkStartupTests(unittest.TestCase):
 
                 int ftp_watch_probe(const char *ip, unsigned short port)
                 { (void)ip; (void)port; assert(0); return -1; }
+                int ftp_watch_probe_timed_out(int result)
+                { (void)result; assert(0); return 0; }
                 void ftp_watch_log(const char *reason, int probe)
                 { (void)reason; (void)probe; assert(0); }
                 int ftpvita_status_report(char *buf, unsigned size)

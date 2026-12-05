@@ -15,9 +15,10 @@
 #define NETCTL_LIBRARY_NID 0xC6083AE1u
 #define NETCTL_GET_STATE_NID 0x6D26AC68u
 #define NETWORK_POLL_US (1000 * 1000)
-/* Probe the FTP greeting every 30 polls; restart after two misses. */
+/* Probe the FTP greeting every 30 polls; restart after three silent
+ * probes in a row. */
 #define FTP_PROBE_POLLS 30
-#define FTP_PROBE_FAILURES 2
+#define FTP_PROBE_FAILURES 3
 
 #ifndef FTP_PORT
 #define FTP_PORT 1337
@@ -150,6 +151,8 @@ static void ftp_watch_step(void)
     }
     /* Only trust a failed probe once a probe has worked on this server:
      * if the probe itself cannot reach the port, never restart. */
+    if (!ftp_watch_probe_timed_out(ftp_last_probe))
+        return;
     if (ftp_probe_seen && ++ftp_failures >= FTP_PROBE_FAILURES)
     {
         ftp_failures = 0;

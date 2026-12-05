@@ -5,7 +5,9 @@
 #include <string.h>
 #include <vitasdk.h>
 
-#define PROBE_TIMEOUT_US (3 * 1000 * 1000)
+#define PROBE_TIMEOUT_US (10 * 1000 * 1000)
+#define NET_ERROR_EAGAIN ((int)0x80410123)
+#define NET_ERROR_ETIMEDOUT ((int)0x8041013C)
 #define WATCH_LOG_PATH "ux0:data/vitacompanion_ftp.log"
 #define WATCH_LOG_MAX (64 * 1024)
 
@@ -68,6 +70,12 @@ int ftp_watch_probe(const char *ip, unsigned short port)
 
     sceNetSocketClose(fd);
     return result;
+}
+
+int ftp_watch_probe_timed_out(int probe_result)
+{
+    return probe_result == NET_ERROR_EAGAIN ||
+        probe_result == NET_ERROR_ETIMEDOUT;
 }
 
 void ftp_watch_log(const char *reason, int probe_result)
