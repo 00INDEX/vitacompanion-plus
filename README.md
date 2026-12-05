@@ -46,8 +46,10 @@ The plugin files and module names are unchanged (`vitacompanion.suprx`,
 
 ## Install
 
-Copy `vitacompanion.suprx` and `vitacompanion_kernel.skprx` to `ur0:/tai`, for
-example with VitaShell's FTP server (press SELECT in VitaShell). Add the kernel
+Download `vitacompanion.suprx` and `vitacompanion_kernel.skprx` from the
+[latest release](https://github.com/00INDEX/vitacompanion-plus/releases/latest),
+or [build them](#build). Copy both to `ur0:/tai`, for example with VitaShell's
+FTP server (press SELECT in VitaShell). Add the kernel
 module under `*KERNEL` and the user module under `*main` in
 `ur0:/tai/config.txt`:
 
@@ -70,8 +72,6 @@ To check that it is running:
 ```
 echo version | nc IP_OF_VITA 1338
 ```
-
-There are no prebuilt binaries in this repository yet; see [Build](#build).
 
 ## Quick start
 
