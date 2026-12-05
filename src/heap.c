@@ -84,6 +84,17 @@ void heap_term(void)
         sceKernelFreeMemBlock(memblock_uid);
 }
 
+void heap_stats(size_t *in_use, size_t *peak, size_t *capacity)
+{
+    SceClibMspaceStats stats = {0};
+
+    if (heap_mspace)
+        sceClibMspaceMallocStatsFast(heap_mspace, &stats);
+    *in_use = stats.current_in_use;
+    *peak = stats.peak_in_use;
+    *capacity = stats.capacity;
+}
+
 void *malloc(size_t size)
 {
     if (!heap_mspace)

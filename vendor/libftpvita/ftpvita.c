@@ -99,6 +99,11 @@ static SceUID client_list_mtx = -1;
 static int netctl_init = -1;
 static int net_init = -1;
 static unsigned int abandoned_threads = 0;
+/* Connections closed right after accept, and the last error behind them. */
+static unsigned int thread_failures = 0;
+static int last_thread_error = 0;
+static unsigned int alloc_failures = 0;
+static unsigned int start_failures = 0;
 
 #if FTPVITA_ENABLE_LOGGING == 1
 static void (*info_log_cb)(const char *) = NULL;
@@ -2013,6 +2018,8 @@ static int server_thread(SceSize args, void *argp)
 
 			DEBUG("Client %i thread UID: 0x%08X\n", client_id, client_thid);
 			if (client_thid < 0) {
+				thread_failures++;
+				last_thread_error = client_thid;
 				sceNetSocketClose(client_sockfd);
 				continue;
 			}
@@ -2020,6 +2027,7 @@ static int server_thread(SceSize args, void *argp)
 			/* Allocate the ftpvita_client_info_t struct for the new client */
 			ftpvita_client_info_t *client = malloc(sizeof(*client));
 			if (client == NULL) {
+				alloc_failures++;
 				sceKernelDeleteThread(client_thid);
 				sceNetSocketClose(client_sockfd);
 				continue;
@@ -2064,6 +2072,8 @@ static int server_thread(SceSize args, void *argp)
 			/* Start the client thread */
 			ret = sceKernelStartThread(client_thid, sizeof(client), &client);
 			if (ret < 0) {
+				start_failures++;
+				last_thread_error = ret;
 				client_list_delete(client);
 				sceKernelDeleteThread(client_thid);
 				sceNetSocketClose(client_sockfd);
@@ -2364,9 +2374,12 @@ int ftpvita_status_report(char *buf, size_t size)
 
 	append_report(buf, size, &used,
 		"initialized=%d port=%d socket=%d stopping=%d clients=%d/%d "
-		"abandoned=%u\n",
+		"abandoned=%u\n"
+		"refused: thread=%u alloc=%u start=%u last_error=0x%08X\n",
 		ftp_initialized, FTP_PORT, server_sockfd, server_stopping,
-		number_clients, MAX_CLIENTS, abandoned_threads);
+		number_clients, MAX_CLIENTS, abandoned_threads,
+		thread_failures, alloc_failures, start_failures,
+		(unsigned int)last_thread_error);
 	append_thread_report(buf, size, &used, "server", server_thid);
 
 	if (client_list_mtx < 0)

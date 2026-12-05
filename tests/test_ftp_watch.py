@@ -99,6 +99,8 @@ class FtpWatchdogTests(unittest.TestCase):
                 {
                     return snprintf(buf, size, "initialized=1\n");
                 }
+                void heap_stats(size_t *a, size_t *b, size_t *c)
+                { *a = 1000; *b = 2000; *c = 1048576; }
 
                 int ftp_watch_probe(const char *ip, unsigned short port)
                 {
@@ -166,6 +168,8 @@ class FtpWatchdogTests(unittest.TestCase):
                     net_ftp_status(status, sizeof(status));
                     assert(strstr(status, "running=1 restarts=2") != NULL);
                     assert(strstr(status, "initialized=1") != NULL);
+                    assert(strstr(status,
+                        "heap: 1000 in use, 2000 peak, 1048576 capacity") != NULL);
                     net_end();
                     assert(!ftp_online);
                     return 0;
@@ -200,6 +204,8 @@ class FtpWatchdogTests(unittest.TestCase):
                 void ftpvita_fini(void) {}
                 void ftpvita_set_file_buf_size(unsigned size) { (void)size; }
                 int ftpvita_add_device(const char *name) { (void)name; return 1; }
+                void heap_stats(size_t *a, size_t *b, size_t *c)
+                { *a = *b = *c = 0; }
                 int ftpvita_status_report(char *buf, unsigned size)
                 { (void)buf; (void)size; return 0; }
                 int ftp_watch_probe(const char *ip, unsigned short port)
@@ -353,6 +359,8 @@ class FtpWatchdogTests(unittest.TestCase):
         self.assertIn("sceKernelWaitThreadEnd(it->thid, NULL, &wait_timeout)",
                       source)
         self.assertIn("int ftpvita_status_report(char *buf, size_t size)", source)
+        self.assertIn("refused: thread=%u alloc=%u start=%u", source)
+        self.assertIn("thread_failures++;", source)
 
 
 if __name__ == "__main__":

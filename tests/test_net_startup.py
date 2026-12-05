@@ -112,6 +112,8 @@ class ShellNetworkStartupTests(unittest.TestCase):
                 { (void)reason; (void)probe; assert(0); }
                 int ftpvita_status_report(char *buf, unsigned size)
                 { (void)buf; (void)size; return 0; }
+                void heap_stats(size_t *a, size_t *b, size_t *c)
+                { *a = *b = *c = 0; }
 
                 void ftpvita_set_file_buf_size(unsigned size)
                 { assert(size == 64 * 1024); }

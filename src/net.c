@@ -2,6 +2,7 @@
 
 #include "cmd.h"
 #include "ftp_watch.h"
+#include "heap.h"
 #include "log.h"
 
 #include <ftpvita.h>
@@ -167,14 +168,18 @@ void net_ftp_request_restart(void)
 
 void net_ftp_status(char *buf, unsigned int size)
 {
+    size_t in_use, peak, capacity;
     int used;
 
     if (!buf || size == 0)
         return;
+    heap_stats(&in_use, &peak, &capacity);
     used = snprintf(buf, size,
-        "running=%d restarts=%u last_probe=%d probe_ok=%d misses=%u\n",
+        "running=%d restarts=%u last_probe=%d probe_ok=%d misses=%u\n"
+        "heap: %u in use, %u peak, %u capacity\n",
         ftp_started ? 1 : 0, ftp_restarts, ftp_last_probe,
-        ftp_probe_seen ? 1 : 0, ftp_failures);
+        ftp_probe_seen ? 1 : 0, ftp_failures, (unsigned int)in_use,
+        (unsigned int)peak, (unsigned int)capacity);
     if (used < 0 || (unsigned int)used >= size)
         return;
     if (ftp_started)
