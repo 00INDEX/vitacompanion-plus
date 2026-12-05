@@ -1,6 +1,7 @@
 #include <vitacompanion_input.h>
 #include <vitacompanion_kernel.h>
 
+#include "memory.h"
 #include "touch_patch.h"
 #include "reboot.h"
 
@@ -512,6 +513,9 @@ int module_start(SceSize argc, const void *args)
         return SCE_KERNEL_START_FAILED;
     }
 
+    /* Memory access is optional: without its mutex the syscalls refuse. */
+    vitacompanion_memory_start();
+
     return SCE_KERNEL_START_SUCCESS;
 }
 
@@ -533,6 +537,7 @@ int module_stop(SceSize argc, const void *args)
 
     release_touch_hooks();
     reset_ctrl_emulation();
+    vitacompanion_memory_stop();
 
     if (state_mutex >= 0)
     {

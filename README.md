@@ -149,8 +149,60 @@ echo 'press cross; wait 100ms; release cross' | nc IP_TO_PSVITA 1338
 | `screen`  | `on` or `off`                   | turn screen on or off        |
 | `version` | none                            | display the loaded Vita Companion module version |
 | `wait`    | duration ending in `ms` or `s`  | wait before executing the next chained command |
+| `ps`      | none                            | list running applications with their process IDs |
+| `modules` | `<target> [file]`               | list the modules and segments loaded in a process |
+| `maps`    | `<target> [file]`               | list the mapped memory regions of a process |
+| `peek`    | `<target> <address> <length>`   | read up to 512 bytes of process memory as hex |
+| `poke`    | `<target> <address> <hex>`      | write up to 256 bytes to process memory |
+| `dump`    | `<target> <address> <length> <file>` | save a memory range to a file |
+| `snapshot`| `<target> <file> [start end] [nopause]` | save every mapped region in a range to one file |
+| `pause`   | `<target>`                      | suspend a process |
+| `resume`  | none                            | resume the paused process |
+| `freeze`  | `add <target> <address> <hex>`, `list`, `del <index>`, `clear` | keep rewriting a value every 50 ms |
+| `screenshot` | `<file> [target]`            | save the current framebuffer to a file |
 
 `wait` accepts integer durations such as `wait 1000ms` and `wait 3s`.
+
+### Process memory
+
+The memory commands take a `<target>`: `game` (the running game), `shell`, or
+a Title ID. Addresses and lengths accept decimal or `0x` hexadecimal. Memory
+of another process is reached through the kernel module, which only serves
+the Shell process and refuses the kernel process as a target.
+
+```
+echo 'peek game 0x81234560 16' | nc IP_TO_PSVITA 1338
+echo 'poke game 0x81234560 9f860100' | nc IP_TO_PSVITA 1338
+echo 'snapshot game ux0:data/snap.bin' | nc IP_TO_PSVITA 1338
+```
+
+What may be touched is decided by the type of the memory block behind each
+page. Ordinary application data can be read and written, module code can be
+read and patched, graphics memory can only be read, and every other block
+type is refused outright. That includes the device I/O area mapped at
+`0x80000000` in every process: a single write there powers the console off.
+`maps` prints one line per region with its address, size, block type and the
+access it gets (`r` read, `w` write, `p` patch).
+
+`modules`, `maps`, `dump`, `snapshot` and `screenshot` write their output to a
+file on the console when a path is given; fetch it over FTP. Without a path,
+`modules` and `maps` print as much as fits in one response.
+
+A snapshot file starts with `VCSNAP1\0`, a 32-bit region count and one
+`{address, size}` pair per region, followed by the region contents. Its
+default range is `0x80000000`-`0xC0000000`. The process is suspended while it
+is copied unless `nopause` is given. Pages that cannot be read are written as
+zeros and counted in the response.
+
+A screenshot file starts with `VCFB1\0\0\0` and 32-bit width, height, pitch
+and pixel format, followed by `pitch * height` 32-bit pixels.
+
+Up to 32 values can be frozen. An entry is dropped once its writes keep
+failing, for example after the game exits.
+
+`tools/vcmem.py` in this repository drives these commands from a computer:
+value search and refinement over snapshots, pointer lookup, VitaCheat `.psv`
+export and PNG screenshots.
 
 `promote` accepts only an extracted application directory, for example
 `promote ux0:data/my-homebrew`. It does not extract or install VPK files. If

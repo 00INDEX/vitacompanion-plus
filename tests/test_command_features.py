@@ -163,6 +163,72 @@ class CommandFeatureTests(unittest.TestCase):
                 (void)path;
                 return 0;
             }
+            void cmd_ps(char **arg_list, size_t arg_count, char *res_msg)
+            {
+                (void)arg_list;
+                (void)arg_count;
+                (void)res_msg;
+            }
+            void cmd_modules(char **arg_list, size_t arg_count, char *res_msg)
+            {
+                (void)arg_list;
+                (void)arg_count;
+                (void)res_msg;
+            }
+            void cmd_maps(char **arg_list, size_t arg_count, char *res_msg)
+            {
+                (void)arg_list;
+                (void)arg_count;
+                (void)res_msg;
+            }
+            void cmd_peek(char **arg_list, size_t arg_count, char *res_msg)
+            {
+                (void)arg_list;
+                (void)arg_count;
+                (void)res_msg;
+            }
+            void cmd_poke(char **arg_list, size_t arg_count, char *res_msg)
+            {
+                (void)arg_list;
+                (void)arg_count;
+                (void)res_msg;
+            }
+            void cmd_dump(char **arg_list, size_t arg_count, char *res_msg)
+            {
+                (void)arg_list;
+                (void)arg_count;
+                (void)res_msg;
+            }
+            void cmd_snapshot(char **arg_list, size_t arg_count, char *res_msg)
+            {
+                (void)arg_list;
+                (void)arg_count;
+                (void)res_msg;
+            }
+            void cmd_pause(char **arg_list, size_t arg_count, char *res_msg)
+            {
+                (void)arg_list;
+                (void)arg_count;
+                (void)res_msg;
+            }
+            void cmd_resume(char **arg_list, size_t arg_count, char *res_msg)
+            {
+                (void)arg_list;
+                (void)arg_count;
+                (void)res_msg;
+            }
+            void cmd_freeze(char **arg_list, size_t arg_count, char *res_msg)
+            {
+                (void)arg_list;
+                (void)arg_count;
+                (void)res_msg;
+            }
+            void cmd_screenshot(char **arg_list, size_t arg_count, char *res_msg)
+            {
+                (void)arg_list;
+                (void)arg_count;
+                (void)res_msg;
+            }
             int reboot_request(void) { return 0; }
             int version_format(char *buffer, size_t capacity)
             {
@@ -175,18 +241,29 @@ class CommandFeatureTests(unittest.TestCase):
             {
                 char response[2048] = {0};
                 const char expected[] =
-                    "Command\t\tDescription\n"
-                    "help   \t\tDisplay this help screen\n"
-                    "launch \t\tLaunch an app by Title ID\n"
-                    "nosleep\t\tControl automatic suspend prevention\n"
-                    "press  \t\tPress or position a synthetic input\n"
-                    "promote\t\tPromote an extracted app directory\n"
-                    "quit   \t\tQuit an app by Title ID, or all apps\n"
-                    "reboot \t\tReboot the console\n"
-                    "release\t\tRelease a synthetic input\n"
-                    "screen \t\tTurn the screen on or off\n"
-                    "version\t\tDisplay the Vita Companion version\n"
-                    "wait   \t\tWait for a duration such as 100ms or 3s\n";
+                    "Command   \t\tDescription\n"
+                    "dump      \t\tDump process memory to a file\n"
+                    "freeze    \t\tKeep a memory value written: add, list, del, clear\n"
+                    "help      \t\tDisplay this help screen\n"
+                    "launch    \t\tLaunch an app by Title ID\n"
+                    "maps      \t\tList the memory regions of a process\n"
+                    "modules   \t\tList the modules and segments of a process\n"
+                    "nosleep   \t\tControl automatic suspend prevention\n"
+                    "pause     \t\tSuspend a process\n"
+                    "peek      \t\tRead process memory as hex\n"
+                    "poke      \t\tWrite hex bytes to process memory\n"
+                    "press     \t\tPress or position a synthetic input\n"
+                    "promote   \t\tPromote an extracted app directory\n"
+                    "ps        \t\tList running applications\n"
+                    "quit      \t\tQuit an app by Title ID, or all apps\n"
+                    "reboot    \t\tReboot the console\n"
+                    "release   \t\tRelease a synthetic input\n"
+                    "resume    \t\tResume the paused process\n"
+                    "screen    \t\tTurn the screen on or off\n"
+                    "screenshot\t\tSave the framebuffer to a file\n"
+                    "snapshot  \t\tSave all memory regions of a process to a file\n"
+                    "version   \t\tDisplay the Vita Companion version\n"
+                    "wait      \t\tWait for a duration such as 100ms or 3s\n";
 
                 cmd_help(0, 0, response);
                 return strcmp(response, expected) == 0 ? 0 : 1;
@@ -502,13 +579,13 @@ class CommandFeatureTests(unittest.TestCase):
         self.assertNotIn("ksceGUID", kernel_source)
         self.assertNotIn("vitacompanion_reboot_initialize",
                          kernel_main_source)
-        self.assertIn("VITACOMPANION_KERNEL_ABI_VERSION 3", public_header)
+        self.assertIn("VITACOMPANION_KERNEL_ABI_VERSION 5", public_header)
         self.assertIn("vitaCompanionKernelRequestReboot", public_header)
         self.assertIn("vitaCompanionKernelForceReboot", public_header)
         self.assertIn("vitaCompanionKernelRequestReboot", exports)
         self.assertIn("vitaCompanionKernelForceReboot", exports)
-        self.assertIn("minor: 11", exports)
-        self.assertIn("minor: 11", user_exports)
+        self.assertIn("minor: 12", exports)
+        self.assertIn("minor: 12", user_exports)
         self.assertIn("kernel/reboot.c", cmake_source)
         self.assertIn("kernel/threadmgr_event_flag_list.S", cmake_source)
         self.assertIn("SceSysconForDriver_stub", cmake_source)

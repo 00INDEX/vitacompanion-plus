@@ -1,5 +1,6 @@
 #include "cmd_definitions.h"
 #include "input.h"
+#include "memory.h"
 #include "nosleep.h"
 #include "parser.h"
 #include "promote.h"
@@ -26,15 +27,26 @@ static bool append_help_line(char **cursor, size_t *remaining,
     const char *description);
 
 const cmd_definition cmd_definitions[] = {
+    {.name = "dump", .description = "Dump process memory to a file", .min_arg_count = 4, .max_arg_count = 4, .validator = NULL, .executor = &cmd_dump},
+    {.name = "freeze", .description = "Keep a memory value written: add, list, del, clear", .min_arg_count = 1, .max_arg_count = 4, .validator = NULL, .executor = &cmd_freeze},
     {.name = "help", .description = "Display this help screen", .min_arg_count = 0, .max_arg_count = 0, .validator = NULL, .executor = &cmd_help},
     {.name = "launch", .description = "Launch an app by Title ID", .min_arg_count = 1, .max_arg_count = 1, .validator = NULL, .executor = &cmd_launch},
+    {.name = "maps", .description = "List the memory regions of a process", .min_arg_count = 1, .max_arg_count = 2, .validator = NULL, .executor = &cmd_maps},
+    {.name = "modules", .description = "List the modules and segments of a process", .min_arg_count = 1, .max_arg_count = 2, .validator = NULL, .executor = &cmd_modules},
     {.name = "nosleep", .description = "Control automatic suspend prevention", .min_arg_count = 1, .max_arg_count = 1, .validator = NULL, .executor = &cmd_nosleep},
+    {.name = "pause", .description = "Suspend a process", .min_arg_count = 1, .max_arg_count = 1, .validator = NULL, .executor = &cmd_pause},
+    {.name = "peek", .description = "Read process memory as hex", .min_arg_count = 3, .max_arg_count = 3, .validator = NULL, .executor = &cmd_peek},
+    {.name = "poke", .description = "Write hex bytes to process memory", .min_arg_count = 3, .max_arg_count = 3, .validator = NULL, .executor = &cmd_poke},
     {.name = "press", .description = "Press or position a synthetic input", .min_arg_count = 1, .max_arg_count = 4, .validator = &validate_press, .executor = &cmd_press},
     {.name = "promote", .description = "Promote an extracted app directory", .min_arg_count = 1, .max_arg_count = 1, .validator = NULL, .executor = &cmd_promote},
+    {.name = "ps", .description = "List running applications", .min_arg_count = 0, .max_arg_count = 0, .validator = NULL, .executor = &cmd_ps},
     {.name = "quit", .description = "Quit an app by Title ID, or all apps", .min_arg_count = 1, .max_arg_count = 1, .validator = NULL, .executor = &cmd_quit},
     {.name = "reboot", .description = "Reboot the console", .min_arg_count = 0, .max_arg_count = 0, .validator = NULL, .executor = &cmd_reboot},
     {.name = "release", .description = "Release a synthetic input", .min_arg_count = 1, .max_arg_count = 2, .validator = &validate_release, .executor = &cmd_release},
+    {.name = "resume", .description = "Resume the paused process", .min_arg_count = 0, .max_arg_count = 0, .validator = NULL, .executor = &cmd_resume},
     {.name = "screen", .description = "Turn the screen on or off", .min_arg_count = 1, .max_arg_count = 1, .validator = NULL, .executor = &cmd_screen},
+    {.name = "screenshot", .description = "Save the framebuffer to a file", .min_arg_count = 1, .max_arg_count = 2, .validator = NULL, .executor = &cmd_screenshot},
+    {.name = "snapshot", .description = "Save all memory regions of a process to a file", .min_arg_count = 2, .max_arg_count = 5, .validator = NULL, .executor = &cmd_snapshot},
     {.name = "version", .description = "Display the Vita Companion version", .min_arg_count = 0, .max_arg_count = 0, .validator = NULL, .executor = &cmd_version},
     {.name = "wait", .description = "Wait for a duration such as 100ms or 3s", .min_arg_count = 1, .max_arg_count = 1, .validator = &validate_wait, .executor = &cmd_wait}
 };

@@ -64,6 +64,8 @@ add_library(ftpvita STATIC
 
 add_executable(vitacompanion_kernel
         kernel/main.c
+        kernel/memory.c
+        kernel/memory.h
         kernel/reboot.c
         kernel/reboot.h
         kernel/threadmgr_event_flag_list.S
@@ -75,6 +77,10 @@ target_compile_definitions(vitacompanion_kernel PRIVATE
 
 target_link_libraries(vitacompanion_kernel
   taihenForKernel_stub
+  taihenModuleUtils_stub
+  SceDisplayForDriver_stub
+  SceSysrootForDriver_stub
+  SceSysclibForDriver_stub
   SceCtrlForDriver_stub
   SceKernelSuspendForDriver_stub
   SceSysmemForDriver_stub
@@ -101,6 +107,8 @@ add_executable(vitacompanion
         src/heap.h
         src/log.c
         src/log.h
+        src/memory.c
+        src/memory.h
         src/cmd.c
         src/cmd.h
         src/net.c

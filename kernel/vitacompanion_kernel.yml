@@ -2,7 +2,7 @@ vitacompanion_kernel:
   attributes: 0
   version:
     major: 1
-    minor: 11
+    minor: 12
   main:
     start: module_start
     stop: module_stop
@@ -17,3 +17,11 @@ vitacompanion_kernel:
         - vitaCompanionKernelReset
         - vitaCompanionKernelRequestReboot
         - vitaCompanionKernelForceReboot
+        - vitaCompanionKernelMemRead
+        - vitaCompanionKernelMemWrite
+        - vitaCompanionKernelMemProbe
+        - vitaCompanionKernelModuleList
+        - vitaCompanionKernelModuleInfo
+        - vitaCompanionKernelProcessSuspend
+        - vitaCompanionKernelProcessResume
+        - vitaCompanionKernelFrameBuf

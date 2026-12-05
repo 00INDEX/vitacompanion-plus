@@ -12,6 +12,7 @@
 #include "heap.h"
 #include "input.h"
 #include "log.h"
+#include "memory.h"
 #include "net.h"
 #include "nosleep.h"
 
@@ -78,6 +79,7 @@ int __unused module_stop(SceSize argc, const void* args)
     sceKernelWaitThreadEnd(net_thid, NULL, NULL);
 
     net_end();
+    memory_end();
     nosleep_end();
     input_end();
     heap_term();
