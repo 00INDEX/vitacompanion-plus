@@ -10,6 +10,7 @@ void cmd_maps(char **arg_list, size_t arg_count, char *res_msg);
 void cmd_peek(char **arg_list, size_t arg_count, char *res_msg);
 void cmd_poke(char **arg_list, size_t arg_count, char *res_msg);
 void cmd_dump(char **arg_list, size_t arg_count, char *res_msg);
+void cmd_find(char **arg_list, size_t arg_count, char *res_msg);
 void cmd_snapshot(char **arg_list, size_t arg_count, char *res_msg);
 void cmd_pause(char **arg_list, size_t arg_count, char *res_msg);
 void cmd_resume(char **arg_list, size_t arg_count, char *res_msg);

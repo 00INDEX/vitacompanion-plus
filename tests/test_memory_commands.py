@@ -474,6 +474,44 @@ class MemoryCommandTests(unittest.TestCase):
             EXPECT("Error: cannot open ux0:/denied.bin\n");
         """)
 
+    def test_find_reports_aligned_matches_in_readable_memory(self):
+        run_harness(r"""
+            run_cmd(cmd_find, 3, "find", "game", "0a0b0c");
+            /* Pages 0 and 2 of the low block hold i & 0xff and the high
+             * block 0x80 + i; page 1 cannot be read and must not match. */
+            EXPECT_HAS("0x8100000a\n0x8100010a\n");
+            EXPECT_HAS("0x81002f0a\n0x8100408a\n");
+            EXPECT_HAS("0x81005f8a\n64 matches\n");
+            if (strstr(response, "0x8100100a")) return 1;
+
+            run_cmd(cmd_find, 5, "find", "game", "0c0d", "0x81000000",
+                "0x81000200");
+            EXPECT("0x8100000c\n0x8100010c\n2 matches\n");
+            run_cmd(cmd_find, 6, "find", "game", "0c0d", "0x81000000",
+                "0x81000200", "4");
+            EXPECT("0x8100000c\n0x8100010c\n2 matches\n");
+            run_cmd(cmd_find, 6, "find", "game", "0c0d", "0x81000000",
+                "0x81000200", "8");
+            EXPECT("0 matches\n");
+
+            /* The end bound excludes a match that would cross it. */
+            run_cmd(cmd_find, 5, "find", "game", "8081", "0x81004000",
+                "0x81004101");
+            EXPECT("0x81004000\n1 matches\n");
+
+            run_cmd(cmd_find, 3, "find", "game", "00");
+            EXPECT_HAS("128 matches (limit reached)\n");
+
+            run_cmd(cmd_find, 3, "find", "game", "abc");
+            EXPECT_HAS("Error: usage: find");
+            run_cmd(cmd_find, 6, "find", "game", "00", "0x81000000",
+                "0x81001000", "3");
+            EXPECT_HAS("Error: usage: find");
+            run_cmd(cmd_find, 5, "find", "game", "00", "0x81001000",
+                "0x81000000");
+            EXPECT_HAS("Error: usage: find");
+        """)
+
     def test_snapshot_layout_and_pause(self):
         run_harness(r"""
             uint32_t words[7];

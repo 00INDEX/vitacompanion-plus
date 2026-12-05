@@ -26,6 +26,8 @@
 #define APP_LIST_MAX 16
 #define PEEK_MAX 512
 #define POKE_MAX 256
+#define FIND_PATTERN_MAX 64
+#define FIND_RESULT_MAX 128
 #define FREEZE_MAX 32
 #define FREEZE_DATA_MAX 16
 #define FREEZE_INTERVAL_US (50 * 1000)
@@ -698,6 +700,94 @@ void cmd_snapshot(char **arg_list, size_t arg_count, char *res_msg)
             count, (unsigned int)total, (unsigned int)bad_pages,
             suspended ? "paused" : "not paused", arg_list[2],
             overflow ? " (region table full, incomplete)" : "");
+}
+
+/*
+ * find <target> <hex pattern> [start end] [align]
+ *
+ * Searches the readable memory of a process for a byte pattern on the
+ * console and prints the matching addresses, so a full scan does not need a
+ * snapshot transfer. Matches are reported only at addresses that are a
+ * multiple of align (default 1).
+ */
+void cmd_find(char **arg_list, size_t arg_count, char *res_msg)
+{
+    uint8_t pattern[FIND_PATTERN_MAX];
+    uint32_t start = SNAPSHOT_DEFAULT_START;
+    uint32_t end = SNAPSHOT_DEFAULT_END;
+    uint32_t align = 1;
+    uint32_t matches = 0;
+    bool overflow;
+    size_t next = 3;
+    SceUID pid;
+    sink out;
+    int length;
+    int count;
+    int r;
+
+    length = parse_hex_bytes(arg_list[2], pattern, sizeof(pattern));
+    if (arg_count > next + 1)
+    {
+        if (!parse_u32(arg_list[next], &start) ||
+            !parse_u32(arg_list[next + 1], &end))
+            length = -1;
+        next += 2;
+    }
+    if (arg_count > next && (!parse_u32(arg_list[next], &align) ||
+            align == 0 || align > PAGE_SIZE || (align & (align - 1)) != 0))
+        length = -1;
+    if (length <= 0 || start < USER_SPACE_START || end <= start)
+    {
+        snprintf(res_msg, RESPONSE_MAX, "Error: usage: find <target> "
+            "<hex, max %d bytes> [start end] [align]\n", FIND_PATTERN_MAX);
+        return;
+    }
+    if (!resolve_target(arg_list[1], &pid, res_msg))
+        return;
+
+    count = collect_regions(pid, start, end, true, &overflow);
+    sink_open(&out, res_msg, NULL);
+    for (r = 0; r < count && matches < FIND_RESULT_MAX; ++r)
+    {
+        uint32_t region_start = regions[r].address;
+        uint32_t region_end = region_start + regions[r].size;
+        uint32_t position;
+
+        if (region_start < start)
+            region_start = start;
+        if (region_end > end || region_end < region_start)
+            region_end = end;
+        position = region_start;
+        while (position + (uint32_t)length <= region_end &&
+            matches < FIND_RESULT_MAX)
+        {
+            uint32_t chunk = region_end - position;
+            uint32_t advance;
+            uint32_t i;
+
+            if (chunk > sizeof(io_buffer))
+                chunk = sizeof(io_buffer);
+            read_tolerant(pid, position, chunk);
+            /* Overlap the next chunk so a match across the boundary is
+             * found once, by the chunk where it starts. */
+            advance = chunk - (uint32_t)length + 1;
+            i = (align - (position & (align - 1))) & (align - 1);
+            for (; i < advance && matches < FIND_RESULT_MAX; i += align)
+            {
+                if (io_buffer[i] == pattern[0] &&
+                    memcmp(io_buffer + i, pattern, (size_t)length) == 0)
+                {
+                    sink_printf(&out, "0x%08x\n",
+                        (unsigned int)(position + i));
+                    ++matches;
+                }
+            }
+            position += advance;
+        }
+    }
+    sink_printf(&out, "%u matches%s\n", (unsigned int)matches,
+        matches >= FIND_RESULT_MAX ? " (limit reached)" :
+        overflow ? " (region table full, incomplete)" : "");
 }
 
 void cmd_pause(char **arg_list, size_t arg_count, char *res_msg)

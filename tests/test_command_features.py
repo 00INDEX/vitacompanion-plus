@@ -199,6 +199,12 @@ class CommandFeatureTests(unittest.TestCase):
                 (void)arg_count;
                 (void)res_msg;
             }
+            void cmd_find(char **arg_list, size_t arg_count, char *res_msg)
+            {
+                (void)arg_list;
+                (void)arg_count;
+                (void)res_msg;
+            }
             void cmd_dump(char **arg_list, size_t arg_count, char *res_msg)
             {
                 (void)arg_list;
@@ -249,6 +255,7 @@ class CommandFeatureTests(unittest.TestCase):
                 const char expected[] =
                     "Command   \t\tDescription\n"
                     "dump      \t\tDump process memory to a file\n"
+                    "find      \t\tSearch process memory for a byte pattern\n"
                     "freeze    \t\tKeep a memory value written: add, list, del, clear\n"
                     "ftp       \t\tShow or restart the FTP server: status, restart\n"
                     "help      \t\tDisplay this help screen\n"

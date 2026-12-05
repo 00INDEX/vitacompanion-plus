@@ -29,6 +29,7 @@ static bool append_help_line(char **cursor, size_t *remaining,
 
 const cmd_definition cmd_definitions[] = {
     {.name = "dump", .description = "Dump process memory to a file", .min_arg_count = 4, .max_arg_count = 4, .validator = NULL, .executor = &cmd_dump},
+    {.name = "find", .description = "Search process memory for a byte pattern", .min_arg_count = 2, .max_arg_count = 5, .validator = NULL, .executor = &cmd_find},
     {.name = "freeze", .description = "Keep a memory value written: add, list, del, clear", .min_arg_count = 1, .max_arg_count = 4, .validator = NULL, .executor = &cmd_freeze},
     {.name = "ftp", .description = "Show or restart the FTP server: status, restart", .min_arg_count = 1, .max_arg_count = 1, .validator = NULL, .executor = &cmd_ftp},
     {.name = "help", .description = "Display this help screen", .min_arg_count = 0, .max_arg_count = 0, .validator = NULL, .executor = &cmd_help},
