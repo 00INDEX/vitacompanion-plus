@@ -15,10 +15,13 @@ by devnoname120. Everything upstream provides is still here:
 The fork adds, on the same command port:
 
 - **Process memory access**: list processes, modules and memory regions; read
-  and write memory; dump a range or snapshot a whole game to a file.
+  and write memory; search memory for a byte pattern on the console; dump a
+  range or snapshot a whole game to a file.
 - **Process control**: pause and resume a game, and keep chosen values frozen.
 - **Screenshots** of whatever is on screen, without the system screenshot
   shortcut.
+- **A self-healing FTP server**: the plugin checks its own FTP greeting and
+  restarts the server when it stops answering.
 - **`tools/vcmem.py`**, a computer-side tool for value searches, pointer
   lookup and exporting results as VitaCheat codes.
 
@@ -122,11 +125,13 @@ chained with semicolons and run in order; the final semicolon is optional.
 | `peek` | `<target> <address> <length>` | read up to 512 bytes as hex |
 | `poke` | `<target> <address> <hex>` | write up to 256 bytes |
 | `dump` | `<target> <address> <length> <file>` | save a memory range to a file |
+| `find` | `<target> <hex> [start end] [align]` | search readable memory for up to 64 bytes; print up to 128 addresses |
 | `snapshot` | `<target> <file> [start end] [nopause]` | save every readable region in a range to one file |
 | `pause` | `<target>` | suspend a process |
 | `resume` | none | resume the paused process |
 | `freeze` | `add <target> <address> <hex>`, `list`, `del <index>`, `clear` | keep rewriting a value every 50 ms |
 | `screenshot` | `<file> [target]` | save the current framebuffer to a file |
+| `ftp` | `status` or `restart` | show the FTP server's threads, or restart it |
 
 `promote` accepts only an extracted application directory, for example
 `promote ux0:data/my-homebrew`. It does not extract or install VPK files. If
@@ -309,6 +314,21 @@ process locale.
 
 FTP cannot advertise this limit. Set FileZilla's simultaneous-transfer and
 per-site connection limits to four.
+
+### Recovery
+
+Upstream builds could leave the FTP port accepting connections without ever
+sending a greeting, which only a reboot fixed. Every 30 seconds the plugin now
+connects to its own FTP port and waits up to 10 seconds for the greeting.
+After three silent probes in a row it writes the state of the FTP threads to
+`ux0:data/vitacompanion_ftp.log` and restarts the server. A connection the
+server closes is not counted: that happens when memory is short during large
+transfers. A failed probe is only trusted once a probe has worked, so a
+console where the probe cannot reach its own port never restarts the server.
+
+Control connections idle for 10 minutes are closed, so a client that vanished
+without closing its socket does not keep its slot. `ftp status` prints the
+server and client threads; `ftp restart` restarts the server at once.
 
 To make curl send the full path instead of changing directories first, use the
 double-slash form:
