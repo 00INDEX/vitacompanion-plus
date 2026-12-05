@@ -6,6 +6,7 @@
 #include "parser.h"
 #include "promote.h"
 #include "reboot.h"
+#include "untar.h"
 #include "version.h"
 #include <stdarg.h>
 #include <stdbool.h>
@@ -28,6 +29,7 @@ static bool append_help_line(char **cursor, size_t *remaining,
     const char *description);
 
 const cmd_definition cmd_definitions[] = {
+    {.name = "df", .description = "Show the free space of a device", .min_arg_count = 0, .max_arg_count = 1, .validator = NULL, .executor = &cmd_df},
     {.name = "dump", .description = "Dump process memory to a file", .min_arg_count = 4, .max_arg_count = 4, .validator = NULL, .executor = &cmd_dump},
     {.name = "find", .description = "Search process memory for a byte pattern", .min_arg_count = 2, .max_arg_count = 5, .validator = NULL, .executor = &cmd_find},
     {.name = "freeze", .description = "Keep a memory value written: add, list, del, clear", .min_arg_count = 1, .max_arg_count = 4, .validator = NULL, .executor = &cmd_freeze},
@@ -50,6 +52,7 @@ const cmd_definition cmd_definitions[] = {
     {.name = "screen", .description = "Turn the screen on or off", .min_arg_count = 1, .max_arg_count = 1, .validator = NULL, .executor = &cmd_screen},
     {.name = "screenshot", .description = "Save the framebuffer to a file", .min_arg_count = 1, .max_arg_count = 2, .validator = NULL, .executor = &cmd_screenshot},
     {.name = "snapshot", .description = "Save all memory regions of a process to a file", .min_arg_count = 2, .max_arg_count = 5, .validator = NULL, .executor = &cmd_snapshot},
+    {.name = "untar", .description = "Extract a tar archive into a folder", .min_arg_count = 2, .max_arg_count = 2, .validator = NULL, .executor = &cmd_untar},
     {.name = "version", .description = "Display the Vita Companion version", .min_arg_count = 0, .max_arg_count = 0, .validator = NULL, .executor = &cmd_version},
     {.name = "wait", .description = "Wait for a duration such as 100ms or 3s", .min_arg_count = 1, .max_arg_count = 1, .validator = &validate_wait, .executor = &cmd_wait}
 };

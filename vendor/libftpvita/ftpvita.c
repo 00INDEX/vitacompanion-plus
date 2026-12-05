@@ -2012,9 +2012,11 @@ static int server_thread(SceSize args, void *argp)
 				"FTPVita_client_%u_thread",
 				client_id);
 
+			/* 32 KiB: SceShell's memory runs short with many short-lived 64 KiB stacks (thread=
+			 * refusals in ftp status under heavy uploads). */
 			SceUID client_thid = sceKernelCreateThread(
 				client_thread_name, client_thread,
-				0x10000100, 0x10000, 0, 0, NULL);
+				0x10000100, 0x8000, 0, 0, NULL);
 
 			DEBUG("Client %i thread UID: 0x%08X\n", client_id, client_thid);
 			if (client_thid < 0) {

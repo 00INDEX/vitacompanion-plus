@@ -120,6 +120,8 @@ add_executable(vitacompanion
         src/parser.c
         src/parser.h
         src/promote.c
+        src/untar.c
+        src/untar.h
         src/promote.h
         src/promote_head_template.c
         src/promote_head_template.h

@@ -205,6 +205,18 @@ class CommandFeatureTests(unittest.TestCase):
                 (void)arg_count;
                 (void)res_msg;
             }
+            void cmd_df(char **arg_list, size_t arg_count, char *res_msg)
+            {
+                (void)arg_list;
+                (void)arg_count;
+                (void)res_msg;
+            }
+            void cmd_untar(char **arg_list, size_t arg_count, char *res_msg)
+            {
+                (void)arg_list;
+                (void)arg_count;
+                (void)res_msg;
+            }
             void cmd_dump(char **arg_list, size_t arg_count, char *res_msg)
             {
                 (void)arg_list;
@@ -254,6 +266,7 @@ class CommandFeatureTests(unittest.TestCase):
                 char response[2048] = {0};
                 const char expected[] =
                     "Command   \t\tDescription\n"
+                    "df        \t\tShow the free space of a device\n"
                     "dump      \t\tDump process memory to a file\n"
                     "find      \t\tSearch process memory for a byte pattern\n"
                     "freeze    \t\tKeep a memory value written: add, list, del, clear\n"
@@ -276,6 +289,7 @@ class CommandFeatureTests(unittest.TestCase):
                     "screen    \t\tTurn the screen on or off\n"
                     "screenshot\t\tSave the framebuffer to a file\n"
                     "snapshot  \t\tSave all memory regions of a process to a file\n"
+                    "untar     \t\tExtract a tar archive into a folder\n"
                     "version   \t\tDisplay the Vita Companion version\n"
                     "wait      \t\tWait for a duration such as 100ms or 3s\n";
 
