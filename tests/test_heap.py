@@ -47,6 +47,13 @@ class HeapRuntimeTests(unittest.TestCase):
 
                     typedef void *SceClibMspace;
 
+                    typedef struct SceClibMspaceStats {
+                        SceSize capacity;
+                        SceSize unk;
+                        SceSize peak_in_use;
+                        SceSize current_in_use;
+                    } SceClibMspaceStats;
+
                     SceClibMspace sceClibMspaceCreate(void *base, SceSize size);
                     void sceClibMspaceDestroy(SceClibMspace mspace);
                     void *sceClibMspaceMalloc(SceClibMspace mspace, SceSize size);
@@ -55,6 +62,8 @@ class HeapRuntimeTests(unittest.TestCase):
                     void *sceClibMspaceRealloc(SceClibMspace mspace,
                         void *ptr, SceSize size);
                     void sceClibMspaceFree(SceClibMspace mspace, void *ptr);
+                    void sceClibMspaceMallocStatsFast(SceClibMspace mspace,
+                        SceClibMspaceStats *stats);
                     """
                 )
             )
@@ -274,11 +283,26 @@ class HeapRuntimeTests(unittest.TestCase):
                         last_free_ptr = ptr;
                     }
 
+                    void sceClibMspaceMallocStatsFast(SceClibMspace mspace,
+                        SceClibMspaceStats *stats)
+                    {
+                        (void)mspace;
+                        stats->capacity = 4096;
+                        stats->unk = 4096;
+                        stats->peak_in_use = 300;
+                        stats->current_in_use = 200;
+                    }
+
                     int main(void)
                     {
                         SceClibMspace active_space;
+                        /* Out of the compiler's sight: GCC rejects a constant this large. */
+                        volatile size_t huge_count = (size_t)-1;
+                        size_t in_use = 1, peak = 1, capacity = 1;
 
                         reset_mocks();
+                        heap_stats(&in_use, &peak, &capacity);
+                        expect(in_use == 0 && peak == 0 && capacity == 0, 8);
                         expect(malloc(1) == NULL, 1);
                         expect(calloc(1, 1) == NULL, 2);
                         expect(realloc(NULL, 1) == NULL, 3);
@@ -370,7 +394,9 @@ class HeapRuntimeTests(unittest.TestCase):
                         expect(calloc_call_count == 1, 76);
                         expect(last_calloc_space == active_space, 77);
                         expect(last_calloc_count == 3 && last_calloc_size == 24, 78);
-                        expect(calloc((size_t)-1, 2) == NULL, 79);
+                        expect(calloc(huge_count, 2) == NULL, 79);
+                        heap_stats(&in_use, &peak, &capacity);
+                        expect(in_use == 200 && peak == 300 && capacity == 4096, 98);
                         expect(calloc_call_count == 1, 80);
                         expect(realloc((void *)(uintptr_t)0x8100, 96)
                             == realloc_result, 81);

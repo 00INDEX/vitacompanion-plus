@@ -131,7 +131,28 @@ chained with semicolons and run in order; the final semicolon is optional.
 | `resume` | none | resume the paused process |
 | `freeze` | `add <target> <address> <hex>`, `list`, `del <index>`, `clear` | keep rewriting a value every 50 ms |
 | `screenshot` | `<file> [target]` | save the current framebuffer to a file |
-| `ftp` | `status` or `restart` | show the FTP server's threads, or restart it |
+| `ftp` | `status` or `restart` | show the FTP server's threads, refused connections and heap use, or restart it |
+| `untar` | `<archive> <folder>` | extract a tar archive on the console into a folder |
+| `df` | `[device]` | show the free and total space of a device (`ux0:` by default) |
+
+`untar` makes copying many files fast: FTP opens a connection for every file,
+so a folder of thousands of small files takes far longer than one archive of
+the same size. Pack the folder on the computer, upload the archive and extract
+it on the console:
+
+```
+tar --format=ustar -cf data.tar -C somedir .
+curl -q -T data.tar ftp://IP_OF_VITA:1337/ux0:/data/data.tar
+echo "untar ux0:data/data.tar ux0:data/somedir" | nc IP_OF_VITA 1338
+echo "df ux0:" | nc IP_OF_VITA 1338
+```
+
+It handles regular files and folders of ustar archives, with names up to
+255 characters through the ustar prefix field. Links, pax headers and GNU
+long-name entries are skipped, so create the archive with `--format=ustar` as
+above. Existing files are overwritten. The reply gives the number of files,
+folders and bytes written and the number of members that could not be written.
+Delete the archive afterwards if space is short.
 
 `promote` accepts only an extracted application directory, for example
 `promote ux0:data/my-homebrew`. It does not extract or install VPK files. If
@@ -328,7 +349,14 @@ console where the probe cannot reach its own port never restarts the server.
 
 Control connections idle for 10 minutes are closed, so a client that vanished
 without closing its socket does not keep its slot. `ftp status` prints the
-server and client threads; `ftp restart` restarts the server at once.
+server and client threads, the plugin heap's use, peak and capacity, and the
+connections the server closed right after accepting them because a client
+thread could not be created or started (with the last error code) or its state
+could not be allocated. `ftp restart` restarts the server at once.
+
+Client threads have 32 KiB stacks. With the upstream 64 KiB, SceShell ran out
+of memory for new client threads during long uploads with many connections,
+which showed up as refused connections in `ftp status`.
 
 To make curl send the full path instead of changing directories first, use the
 double-slash form:
