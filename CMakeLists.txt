@@ -173,6 +173,10 @@ set_target_properties(vitacompanion
   PROPERTIES LINK_FLAGS "-nostdlib"
 )
 
+# The exports file is copied at configure time; a change to it (such as the
+# version) must run the configuration again.
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+  "${CMAKE_SOURCE_DIR}/vitacompanion.yml")
 file(READ "${CMAKE_SOURCE_DIR}/vitacompanion.yml" VITACOMPANION_EXPORTS)
 string(REGEX REPLACE "^vitacompanion:"
   "${VITACOMPANION_MODULE_NAME}:"
